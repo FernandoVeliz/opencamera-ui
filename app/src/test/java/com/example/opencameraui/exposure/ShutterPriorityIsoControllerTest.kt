@@ -201,27 +201,62 @@ class ShutterPriorityIsoControllerTest {
     }
 
     @Test
-    fun limitWarningRequiresBothRangeOverflowAndErrorThreshold() {
+    fun rangeLimitWarnsWhenPinnedAtBoundaryBeyondSettledTolerance() {
         val controller = ShutterPriorityIsoController(updateEveryNSamples = 1)
 
-        val justOverRange = controller.update(
-            measuredLuma = 0.18 / 2.0.pow(0.4), // wants ~132 ISO, above the 100 cap, but only 0.4 EV error
+        // ISO cannot move because min == max == 100. A 0.4 EV error is beyond the 0.25 EV settled
+        // tolerance, so the UI must get a limit warning rather than reporting "adjusting" forever.
+        val tooDark = controller.update(
+            measuredLuma = 0.18 / 2.0.pow(0.4),
+            currentIso = 100,
+            isoMin = 100,
+            isoMax = 100,
+        )
+        assertEquals(ExposureLimit.TOO_DARK, tooDark.limit)
+        assertFalse(tooDark.converged)
+
+        val tooBright = controller.update(
+            measuredLuma = 0.18 / 2.0.pow(-0.4),
+            currentIso = 100,
+            isoMin = 100,
+            isoMax = 100,
+        )
+        assertEquals(ExposureLimit.TOO_BRIGHT, tooBright.limit)
+        assertFalse(tooBright.converged)
+    }
+
+    @Test
+    fun smallErrorAtBoundaryInsideSettledToleranceIsNotAWarning() {
+        val controller = ShutterPriorityIsoController(updateEveryNSamples = 1)
+
+        val nearTarget = controller.update(
+            measuredLuma = 0.18 / 2.0.pow(0.2),
             currentIso = 100,
             isoMin = 100,
             isoMax = 100,
         )
 
-        assertFalse(justOverRange.applied)
-        assertEquals(100, justOverRange.iso)
-        assertEquals(ExposureLimit.NONE, justOverRange.limit)
+        assertEquals(ExposureLimit.NONE, nearTarget.limit)
+        assertTrue(nearTarget.converged)
+        assertFalse(nearTarget.applied)
+    }
 
-        val overThreshold = controller.update(
-            measuredLuma = 0.18 / 2.0.pow(-2.0), // error exceeds the 0.5 EV warning threshold
-            currentIso = 100,
+    @Test
+    fun rangeLimitWarnsEarlyBeforeReachingBoundaryWhenErrorExceedsThreshold() {
+        val controller = ShutterPriorityIsoController(updateEveryNSamples = 1)
+
+        // At ISO 800 with a 1000 ISO cap and a 1.5 EV deficit, ISO still has room to rise, but the
+        // required ISO is already beyond the device maximum, so a warning is useful immediately.
+        val decision = controller.update(
+            measuredLuma = 0.18 / 2.0.pow(1.5),
+            currentIso = 800,
             isoMin = 100,
-            isoMax = 100,
+            isoMax = 1000,
         )
-        assertEquals(ExposureLimit.TOO_BRIGHT, overThreshold.limit)
+
+        assertEquals(ExposureLimit.TOO_DARK, decision.limit)
+        assertTrue(decision.applied)
+        assertEquals(1000, decision.iso)
     }
 
     @Test
@@ -272,16 +307,34 @@ class ShutterPriorityIsoControllerTest {
         val controller = ShutterPriorityIsoController()
 
         val nan = controller.update(Double.NaN, 100, 100, 25500)
-        val zero = controller.update(0.0, 100, 100, 25500)
+        val infinite = controller.update(Double.POSITIVE_INFINITY, 100, 100, 25500)
         val negative = controller.update(-0.2, 100, 100, 25500)
         val valid = controller.update(0.045, 100, 100, 25500)
 
         assertFalse(nan.applied)
-        assertFalse(zero.applied)
+        assertFalse(infinite.applied)
         assertFalse(negative.applied)
         assertEquals(ExposureLimit.NONE, nan.limit)
         assertTrue("First valid sample must still be eligible", valid.applied)
         assertEquals(252, valid.iso)
+    }
+
+    @Test
+    fun zeroLumaIsTreatedAsPitchBlackAndReportsTooDarkAtMaximumIso() {
+        val controller = ShutterPriorityIsoController(updateEveryNSamples = 1)
+
+        val decision = controller.update(
+            measuredLuma = 0.0,
+            currentIso = 25500,
+            isoMin = 100,
+            isoMax = 25500,
+        )
+
+        assertFalse(decision.applied)
+        assertEquals(25500, decision.iso)
+        assertEquals(ExposureLimit.TOO_DARK, decision.limit)
+        assertFalse(decision.converged)
+        assertTrue("Zero must produce a positive error rather than being ignored", decision.errorEv > 0.0)
     }
 
     @Test

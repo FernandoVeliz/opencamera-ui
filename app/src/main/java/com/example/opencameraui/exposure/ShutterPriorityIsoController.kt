@@ -121,7 +121,7 @@ class ShutterPriorityIsoController(
         val clampedIso = currentIso.coerceIn(isoMin, isoMax)
         val target = targetLuma.coerceIn(MIN_LUMA, MAX_LUMA)
 
-        if (!measuredLuma.isFinite() || measuredLuma <= 0.0) {
+        if (!measuredLuma.isFinite() || measuredLuma < 0.0) {
             return IsoDecision(
                 iso = clampedIso,
                 targetLuma = target,
@@ -132,12 +132,25 @@ class ShutterPriorityIsoController(
             )
         }
 
+        // A valid metering of exactly zero (pitch-black preview) is clamped to the darkest
+        // measurable luminance instead of being ignored, so it can converge or report TOO_DARK.
         val luma = measuredLuma.coerceIn(MIN_LUMA, MAX_LUMA)
         val errorEv = ln(target / luma) / LN_2
         val neededIso = clampedIso * 2.0.pow(errorEv)
+        val atMaxIso = clampedIso >= isoMax
+        val atMinIso = clampedIso <= isoMin
+        // Warn early when the correction would need an ISO outside the device range, or whenever
+        // ISO is already pinned at a boundary and a meaningful error remains. The second case
+        // prevents the UI from sitting on "Adjusting..." forever when no further change is possible.
         val limit = when {
-            errorEv > limitWarningEv && neededIso > isoMax -> ExposureLimit.TOO_DARK
-            errorEv < -limitWarningEv && neededIso < isoMin -> ExposureLimit.TOO_BRIGHT
+            errorEv > 0.0 && (
+                (errorEv > limitWarningEv && neededIso > isoMax) ||
+                    (atMaxIso && errorEv > settledEv)
+                ) -> ExposureLimit.TOO_DARK
+            errorEv < 0.0 && (
+                (errorEv < -limitWarningEv && neededIso < isoMin) ||
+                    (atMinIso && errorEv < -settledEv)
+                ) -> ExposureLimit.TOO_BRIGHT
             else -> ExposureLimit.NONE
         }
         val converged = abs(errorEv) <= settledEv
