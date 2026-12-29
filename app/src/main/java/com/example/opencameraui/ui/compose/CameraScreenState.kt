@@ -30,6 +30,8 @@ data class CameraScreenState(
     val rawAvailable: Boolean = false,
     val exposure: ExposureUiSnapshot? = null,
     val popupOpen: Boolean = false,
+    val isPreviewPaused: Boolean = false,
+    val pauseActionsVisible: Boolean = false,
 )
 
 /**
@@ -45,6 +47,11 @@ class CameraScreenBridge(
     private val formatControl: CaptureFormatControlView,
     private val quickLensControl: QuickLensControlView,
 ) {
+    // Keep the format UI stable while the camera controller is briefly absent during a lens or
+    // mode switch: show the requested raw format instead of flashing JPG for a polling tick.
+    private var cachedEffectiveFormat: CaptureFormat? = null
+    private var cachedRawAvailable: Boolean = true
+
     fun readState(): CameraScreenState {
         val context: Context = activity
         val controller = preview.getCameraController()
@@ -54,7 +61,25 @@ class CameraScreenBridge(
         val showLens = !isVideo && selectedLens != null
         val flashValue = preview.getCurrentFlashValue()
         val flashLabel = flashLabel(context, flashValue)
-        val formatVisible = cameraReady && !isVideo
+
+        val requested = formatControl.getRequestedFormat()
+        val rawAvailableNow = formatControl.isRawAvailable()
+        val effectiveNow = formatControl.getEffectiveFormat()
+        if (cameraReady) {
+            cachedEffectiveFormat = effectiveNow
+            cachedRawAvailable = rawAvailableNow
+        }
+        val formatVisible = !isVideo
+        val rawAvailable = if (cameraReady) rawAvailableNow else cachedRawAvailable
+        val effective = when {
+            cameraReady -> effectiveNow
+            !requested.savesRaw -> CaptureFormat.JPG
+            cachedRawAvailable -> requested
+            else -> cachedEffectiveFormat ?: CaptureFormat.JPG
+        }
+        val paused = preview.isPreviewPaused()
+        val savingDone = paused &&
+            activity.getApplicationInterface().getImageSaver().getNRealImagesToSave() == 0
         return CameraScreenState(
             ready = cameraReady,
             isVideo = isVideo,
@@ -68,11 +93,13 @@ class CameraScreenBridge(
             availableLenses = if (showLens) activity.getAvailableBackQuickLenses() else emptyList(),
             selectedLensId = selectedLens,
             formatVisible = formatVisible,
-            requestedFormat = formatControl.getRequestedFormat(),
-            effectiveFormat = formatControl.getEffectiveFormat(),
-            rawAvailable = formatVisible && formatControl.isRawAvailable(),
+            requestedFormat = requested,
+            effectiveFormat = effective,
+            rawAvailable = rawAvailable,
             exposure = if (!isVideo) exposureControl.snapshot() else null,
             popupOpen = activity.popupIsOpen(),
+            isPreviewPaused = paused,
+            pauseActionsVisible = savingDone,
         )
     }
 
@@ -102,8 +129,27 @@ class CameraScreenBridge(
 
     fun resetLenses() = quickLensControl.resetLensDefaults()
 
-    fun selectFormat(format: CaptureFormat) {
-        formatControl.selectFormat(format)
+    fun selectFormat(format: CaptureFormat): Boolean = formatControl.selectFormat(format)
+
+    /** Cycle JPG -> RAW -> JPG+RAW -> JPG for the top format button. */
+    fun cycleFormat() {
+        val rawAllowed = formatControl.isRawAvailable()
+        val requested = formatControl.getRequestedFormat()
+        val current = if (requested.savesRaw && !rawAllowed) CaptureFormat.JPG else requested
+        val next = when (current) {
+            CaptureFormat.JPG -> CaptureFormat.RAW
+            CaptureFormat.RAW -> CaptureFormat.JPG_RAW
+            CaptureFormat.JPG_RAW -> CaptureFormat.JPG
+        }
+        formatControl.selectFormat(next)
+    }
+
+    fun trashLastImage() = activity.clickedTrash(null)
+
+    fun shareLastImage() = activity.clickedShare(null)
+
+    fun updateThumbnailAnimationTarget(windowX: Float, windowY: Float, size: Float) {
+        activity.updateModernThumbnailAnimationTarget(windowX, windowY, size)
     }
 
     fun selectShutter(ns: Long) {

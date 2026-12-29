@@ -286,6 +286,29 @@ public class DrawPreview {
     private final RectF thumbnail_anim_dst_rect = new RectF();
     private final Matrix thumbnail_anim_matrix = new Matrix();
     private boolean last_thumbnail_is_video; // whether thumbnail is for video
+    // Fork: window-space center/size of the modern Compose gallery button. When set, the
+    // thumbnail animation lands on the last-media preview instead of the legacy gallery view.
+    private volatile float modern_thumbnail_target_x = -1.0f;
+    private volatile float modern_thumbnail_target_y = -1.0f;
+    private volatile float modern_thumbnail_target_size = 0.0f;
+
+    public void setModernThumbnailAnimationTarget(float x, float y, float size) {
+        this.modern_thumbnail_target_x = x;
+        this.modern_thumbnail_target_y = y;
+        this.modern_thumbnail_target_size = size;
+    }
+
+    public float getModernThumbnailAnimationTargetX() {
+        return modern_thumbnail_target_x;
+    }
+
+    public float getModernThumbnailAnimationTargetY() {
+        return modern_thumbnail_target_y;
+    }
+
+    public float getModernThumbnailAnimationTargetSize() {
+        return modern_thumbnail_target_size;
+    }
 
     private boolean show_last_image; // whether to show the last image as part of "pause preview"
     private final RectF last_image_src_rect = new RectF();
@@ -2749,20 +2772,45 @@ public class DrawPreview {
                 thumbnail_anim_src_rect.top = 0;
                 thumbnail_anim_src_rect.right = last_thumbnail.getWidth();
                 thumbnail_anim_src_rect.bottom = last_thumbnail.getHeight();
-                View galleryButton = main_activity.findViewById(R.id.gallery);
                 float alpha = ((float)time)/(float)duration;
 
                 int st_x = canvas.getWidth()/2;
                 int st_y = canvas.getHeight()/2;
-                int nd_x = galleryButton.getLeft() + galleryButton.getWidth()/2;
-                int nd_y = galleryButton.getTop() + galleryButton.getHeight()/2;
+
+                // Fork: prefer the modern Compose gallery button (bottom-left) when its target
+                // has been reported; fall back to the legacy gallery view position.
+                float target_center_x;
+                float target_center_y;
+                float target_w;
+                float target_h;
+                float modern_x = modern_thumbnail_target_x;
+                float modern_y = modern_thumbnail_target_y;
+                float modern_size = modern_thumbnail_target_size;
+                if( modern_x >= 0.0f && modern_y >= 0.0f && modern_size > 0.0f ) {
+                    int [] view_location = new int [2];
+                    preview.getView().getLocationInWindow(view_location);
+                    // Compose reports window coordinates; the canvas is local to the preview view.
+                    target_center_x = modern_x - view_location[0];
+                    target_center_y = modern_y - view_location[1];
+                    target_w = modern_size;
+                    target_h = modern_size;
+                }
+                else {
+                    View galleryButton = main_activity.findViewById(R.id.gallery);
+                    target_center_x = galleryButton.getLeft() + galleryButton.getWidth()/2.0f;
+                    target_center_y = galleryButton.getTop() + galleryButton.getHeight()/2.0f;
+                    target_w = galleryButton.getWidth();
+                    target_h = galleryButton.getHeight();
+                }
+                int nd_x = (int)target_center_x;
+                int nd_y = (int)target_center_y;
                 int thumbnail_x = (int)( (1.0f-alpha)*st_x + alpha*nd_x );
                 int thumbnail_y = (int)( (1.0f-alpha)*st_y + alpha*nd_y );
 
                 float st_w = canvas.getWidth();
                 float st_h = canvas.getHeight();
-                float nd_w = galleryButton.getWidth();
-                float nd_h = galleryButton.getHeight();
+                float nd_w = target_w;
+                float nd_h = target_h;
                 //int thumbnail_w = (int)( (1.0f-alpha)*st_w + alpha*nd_w );
                 //int thumbnail_h = (int)( (1.0f-alpha)*st_h + alpha*nd_h );
                 float correction_w = st_w/nd_w - 1.0f;

@@ -5,6 +5,7 @@ import android.preference.PreferenceManager
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -92,8 +93,18 @@ class ModernCameraScreenInstrumentedTest {
         Thread.sleep(1600)
         waitPreview()
         waitNode("exposure_pill")
-        waitNode("format_pill")
+        waitNode("format_cycle")
         waitNode("quick_lens_pill")
+    }
+
+    private fun waitThumbnailTargetMatchesGallery() {
+        val galleryCenter = composeRule.onNodeWithTag("gallery").fetchSemanticsNode().boundsInWindow.center
+        composeRule.waitUntil(6_000) {
+            val drawPreview = activity.getApplicationInterface().drawPreview
+            drawPreview.modernThumbnailAnimationTargetSize > 0f &&
+                kotlin.math.abs(drawPreview.modernThumbnailAnimationTargetX - galleryCenter.x) < 16f &&
+                kotlin.math.abs(drawPreview.modernThumbnailAnimationTargetY - galleryCenter.y) < 16f
+        }
     }
 
     @Test
@@ -111,9 +122,19 @@ class ModernCameraScreenInstrumentedTest {
         composeRule.onNodeWithText("0.6x").assertExists()
         composeRule.onNodeWithText("1x").assertExists()
         composeRule.onNodeWithText("3x").assertExists()
-        composeRule.onNodeWithText("JPG").assertExists()
-        composeRule.onNodeWithText("RAW").assertExists()
-        composeRule.onNodeWithText("JPG+RAW").assertExists()
+        composeRule.onNodeWithTag("format_cycle").assertExists()
+        // Thumbnail animation target follows the Compose gallery button (bottom-left).
+        waitThumbnailTargetMatchesGallery()
+
+        // Long-press on the top format pill opens the three-option dialog.
+        composeRule.onNodeWithTag("format_cycle").performTouchInput { longClick() }
+        waitNode("format_sheet")
+        composeRule.onNodeWithTag("format_option_JPG").assertExists()
+        composeRule.onNodeWithTag("format_option_RAW").assertExists()
+        composeRule.onNodeWithTag("format_option_JPG_RAW").assertExists()
+        composeRule.onNodeWithTag("sheet_done").performClick()
+        waitNoNode("format_sheet")
+        waitNode("format_cycle")
 
         // Quick-lens sheet: hide 3x, reset all, close.
         composeRule.onNodeWithText("Edit").performClick()
@@ -184,8 +205,8 @@ class ModernCameraScreenInstrumentedTest {
         val before = captureFiles()
         var created: Set<String> = emptySet()
         try {
-            // Format selector: RAW configures the RAW pipeline, JPG restores plain JPG.
-            composeRule.onNodeWithText("RAW").performClick()
+            // Top format pill cycles JPG -> RAW -> JPG+RAW -> JPG on tap.
+            composeRule.onNodeWithTag("format_cycle").performClick()
             composeRule.waitUntil(10_000) {
                 prefs().getString(CaptureFormat.PREF_KEY, "") == "preference_raw_only"
             }
@@ -195,18 +216,30 @@ class ModernCameraScreenInstrumentedTest {
                     .getEffectiveFormat() == CaptureFormat.RAW
             }
             Thread.sleep(1300)
-            composeRule.onNodeWithText("JPG").performClick()
+            composeRule.onNodeWithTag("format_cycle").performClick()
+            composeRule.waitUntil(10_000) {
+                prefs().getString(CaptureFormat.PREF_KEY, "") == "preference_raw_yes"
+            }
+            composeRule.waitUntil(8_000) {
+                activity.findViewById<CaptureFormatControlView>(R.id.capture_format_control)
+                    .getEffectiveFormat() == CaptureFormat.JPG_RAW
+            }
+            composeRule.onNodeWithTag("format_cycle").performClick()
             composeRule.waitUntil(10_000) {
                 prefs().getString(CaptureFormat.PREF_KEY, "") == "preference_raw_no"
             }
             Thread.sleep(1500)
             waitPreview()
+            composeRule.onNodeWithTag("format_cycle").assertExists()
 
-            // Quick lens switch 1x -> 0.6x -> 1x.
+            // Quick lens switch 1x -> 0.6x -> 1x. The top format pill must stay visible while
+            // the camera controller is torn down and reopened for the new lens.
             composeRule.onNodeWithText("0.6x").performClick()
+            composeRule.onNodeWithTag("format_cycle").assertExists()
             composeRule.waitUntil(12_000) {
                 previewReady() && activity.getSelectedBackLensId() == "3"
             }
+            composeRule.onNodeWithTag("format_cycle").assertExists()
             Thread.sleep(500)
             composeRule.onNodeWithText("1x").performClick()
             composeRule.waitUntil(12_000) {
@@ -236,7 +269,7 @@ class ModernCameraScreenInstrumentedTest {
                 activity.getPreview().isVideo() && previewReady()
             }
             waitNoNode("quick_lens_pill")
-            waitNoNode("format_pill")
+            waitNoNode("format_cycle")
             waitNoNode("exposure_pill")
             waitNode("shutter")
             Thread.sleep(350)
@@ -246,7 +279,7 @@ class ModernCameraScreenInstrumentedTest {
                 !activity.getPreview().isVideo() && previewReady()
             }
             Thread.sleep(600)
-            waitNode("format_pill")
+            waitNode("format_cycle")
             waitNode("exposure_pill")
             waitNode("quick_lens_pill")
 
@@ -273,6 +306,40 @@ class ModernCameraScreenInstrumentedTest {
                 activity.resetQuickBackLenses()
                 activity.findViewById<CaptureFormatControlView>(R.id.capture_format_control)
                     .selectFormat(CaptureFormat.JPG)
+            }
+            created.forEach { name -> deleteCapture(name) }
+        }
+    }
+
+    @Test
+    fun pausePreviewShowsComposeTrashActionAndDeletesTheCapture() {
+        normalizeState()
+        val before = captureFiles()
+        var created: Set<String> = emptySet()
+        prefs().edit().putBoolean("preference_pause_preview", true).apply()
+        try {
+            composeRule.onNodeWithTag("shutter").performClick()
+            composeRule.waitUntil(20_000) { activity.getPreview().isPreviewPaused() }
+            waitNode("pause_trash")
+            composeRule.onNodeWithTag("pause_share").assertExists()
+            created = captureFiles().minus(before)
+            composeRule.onNodeWithTag("pause_trash").performClick()
+            composeRule.waitUntil(20_000) {
+                !activity.getPreview().isPreviewPaused() && previewReady()
+            }
+            waitNode("shutter")
+            waitNode("format_cycle")
+            composeRule.waitUntil(12_000) {
+                captureFiles().minus(before).isEmpty()
+            }
+            created = emptySet()
+        } finally {
+            prefs().edit().putBoolean("preference_pause_preview", false).apply()
+            composeRule.runOnUiThread {
+                val preview = activity.getPreview()
+                if (preview != null && preview.isPreviewPaused()) {
+                    preview.startCameraPreview(true, null)
+                }
             }
             created.forEach { name -> deleteCapture(name) }
         }

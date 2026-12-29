@@ -6498,6 +6498,12 @@ public class MainActivity extends AppCompatActivity implements PreferenceFragmen
         return this.applicationInterface.hasThumbnailAnimation();
     }
 
+    /** Fork: window-space center of the Compose gallery button used as the thumbnail animation target. */
+    public void updateModernThumbnailAnimationTarget(float x, float y, float size) {
+        if( applicationInterface != null )
+            applicationInterface.getDrawPreview().setModernThumbnailAnimationTarget(x, y, size);
+    }
+
     /*public boolean testHasNotification() {
         return has_notification;
     }*/

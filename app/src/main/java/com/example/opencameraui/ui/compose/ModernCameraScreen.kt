@@ -4,10 +4,12 @@ import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.drag
@@ -57,9 +59,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -78,7 +84,7 @@ import net.sourceforge.opencamera.R
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-private enum class CameraSheet { NONE, EXPOSURE, LENSES }
+private enum class CameraSheet { NONE, EXPOSURE, LENSES, FORMAT }
 
 /**
  * Modern Compose camera screen laid over the existing Open Camera preview.
@@ -130,9 +136,9 @@ fun ModernCameraScreen(bridge: CameraScreenBridge) {
                 .windowInsetsPadding(WindowInsets.statusBars),
         ) {
             val current = state
-            // While a sheet is open only the sheet panel is drawn over the undimmed viewfinder;
-            // hiding the pills/shutter prevents them ghosting through the translucent panel.
-            if (sheet == CameraSheet.NONE) {
+            // While a sheet is open (or the preview is paused after a capture) only the sheet /
+            // pause actions are drawn over the undimmed viewfinder.
+            if (sheet == CameraSheet.NONE && !current.isPreviewPaused) {
                 // Top bar ----------------------------------------------------------------
                 ModernTopBar(
                     state = current,
@@ -155,6 +161,13 @@ fun ModernCameraScreen(bridge: CameraScreenBridge) {
                         sheet = CameraSheet.NONE
                         if (current.popupOpen) bridge.closePopup()
                         bridge.openSettings()
+                    },
+                    onFormatCycle = {
+                        closePopupThen { bridge.cycleFormat() }
+                    },
+                    onFormatLongPress = {
+                        if (current.popupOpen) bridge.closePopup()
+                        sheet = CameraSheet.FORMAT
                     },
                     modifier = Modifier.align(Alignment.TopCenter),
                 )
@@ -186,16 +199,6 @@ fun ModernCameraScreen(bridge: CameraScreenBridge) {
                         Spacer(Modifier.height(8.dp))
                     }
 
-                    if (current.formatVisible) {
-                        FormatPill(
-                            requested = current.requestedFormat,
-                            effective = current.effectiveFormat,
-                            rawAvailable = current.rawAvailable,
-                            onSelect = { format -> closePopupThen { bridge.selectFormat(format) } },
-                        )
-                        Spacer(Modifier.height(8.dp))
-                    }
-
                     val exposure = current.exposure
                     if (!current.isVideo && exposure != null) {
                         ExposurePill(
@@ -216,6 +219,9 @@ fun ModernCameraScreen(bridge: CameraScreenBridge) {
                         onGallery = { closePopupThen { bridge.openGallery() } },
                         onShutter = { closePopupThen { bridge.takePhoto() } },
                         onSwitchCamera = { closePopupThen { bridge.switchCamera() } },
+                        onGalleryPositioned = { x, y, size ->
+                            bridge.updateThumbnailAnimationTarget(x, y, size)
+                        },
                     )
                 }
             }
@@ -237,11 +243,29 @@ fun ModernCameraScreen(bridge: CameraScreenBridge) {
                     onReset = { bridge.resetLenses() },
                     onDismiss = { sheet = CameraSheet.NONE },
                 )
+                CameraSheet.FORMAT -> FormatSheet(
+                    effective = current.effectiveFormat,
+                    rawAvailable = current.rawAvailable,
+                    onSelect = { format ->
+                        if (bridge.selectFormat(format)) sheet = CameraSheet.NONE
+                    },
+                    onDismiss = { sheet = CameraSheet.NONE },
+                )
                 CameraSheet.NONE -> Unit
             }
 
+            // Pause-preview actions ---------------------------------------------------
+            if (current.isPreviewPaused && sheet == CameraSheet.NONE) {
+                PausedPreviewOverlay(
+                    state = current,
+                    onTrash = { bridge.trashLastImage() },
+                    onShare = { bridge.shareLastImage() },
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                )
+            }
+
             // Small hint while the camera is not ready and nothing else is shown.
-            if (sheet == CameraSheet.NONE && !current.ready && current.exposure == null) {
+            if (sheet == CameraSheet.NONE && !current.isPreviewPaused && !current.ready && current.exposure == null) {
                 Text(
                     text = context.getString(R.string.ocui_modern_camera_starting),
                     color = OcTextSecondary,
@@ -263,76 +287,159 @@ private fun ModernTopBar(
     onVideoMode: () -> Unit,
     onMore: () -> Unit,
     onSettings: () -> Unit,
+    onFormatCycle: () -> Unit,
+    onFormatLongPress: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    Box(
+    Column(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 10.dp),
     ) {
-        if (state.supportsFlash) {
-            val flashCd = context.getString(R.string.ocui_modern_flash_cd, state.flashLabel)
-            Surface(
-                modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .clip(CircleShape)
-                    .clickable(role = Role.Button, onClick = onFlash)
-                    .semantics { contentDescription = flashCd }
-                    .testTag("modern_flash"),
-                shape = CircleShape,
-                color = OcBarSurface,
-                border = BorderStroke(1.dp, OcStroke),
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+        Box(modifier = Modifier.fillMaxWidth()) {
+            if (state.supportsFlash) {
+                val flashCd = context.getString(R.string.ocui_modern_flash_cd, state.flashLabel)
+                Surface(
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .clip(CircleShape)
+                        .clickable(role = Role.Button, onClick = onFlash)
+                        .semantics { contentDescription = flashCd }
+                        .testTag("modern_flash"),
+                    shape = CircleShape,
+                    color = OcBarSurface,
+                    border = BorderStroke(1.dp, OcStroke),
                 ) {
-                    Icon(
-                        painter = painterResource(state.flashIconRes),
-                        contentDescription = null,
-                        tint = OcTextPrimary,
-                        modifier = Modifier.size(17.dp),
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = state.flashLabel,
-                        color = OcTextPrimary,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1,
-                    )
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            painter = painterResource(state.flashIconRes),
+                            contentDescription = null,
+                            tint = OcTextPrimary,
+                            modifier = Modifier.size(17.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = state.flashLabel,
+                            color = OcTextPrimary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                        )
+                    }
                 }
+            }
+
+            ModeSwitch(
+                isVideo = state.isVideo,
+                enabled = state.ready && !state.isVideoRecording && !state.isBusy,
+                onPhotoMode = onPhotoMode,
+                onVideoMode = onVideoMode,
+                modifier = Modifier.align(Alignment.Center),
+            )
+
+            Row(
+                modifier = Modifier.align(Alignment.CenterEnd),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                RoundIconButton(
+                    iconRes = R.drawable.popup,
+                    contentDescription = context.getString(R.string.ocui_modern_more_cd),
+                    onClick = onMore,
+                    modifier = Modifier.testTag("modern_more"),
+                )
+                Spacer(Modifier.width(8.dp))
+                RoundIconButton(
+                    iconRes = R.drawable.settings,
+                    contentDescription = context.getString(R.string.ocui_modern_settings_cd),
+                    onClick = onSettings,
+                    modifier = Modifier.testTag("modern_settings"),
+                )
             }
         }
 
-        ModeSwitch(
-            isVideo = state.isVideo,
-            enabled = state.ready && !state.isVideoRecording && !state.isBusy,
-            onPhotoMode = onPhotoMode,
-            onVideoMode = onVideoMode,
-            modifier = Modifier.align(Alignment.Center),
-        )
+        // Capture format stays at the top and remains visible while lenses/modes reconfigure.
+        // Tap cycles the three formats; holding opens the three-option dialog.
+        if (state.formatVisible) {
+            Spacer(Modifier.height(6.dp))
+            Row(modifier = Modifier.fillMaxWidth()) {
+                FormatCyclePill(
+                    format = state.effectiveFormat,
+                    onClick = onFormatCycle,
+                    onLongClick = onFormatLongPress,
+                )
+            }
+        }
+    }
+}
 
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun FormatCyclePill(
+    format: CaptureFormat,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+) {
+    val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
+    val label = formatLabel(format)
+    val contentDescription = context.getString(R.string.ocui_format_top_cd, label)
+    Surface(
+        modifier = Modifier
+            .height(34.dp)
+            .clip(CircleShape)
+            .combinedClickable(
+                role = Role.Button,
+                onClick = onClick,
+                onLongClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onLongClick()
+                },
+            )
+            .semantics { this.contentDescription = contentDescription }
+            .testTag("format_cycle"),
+        shape = CircleShape,
+        color = OcBarSurface,
+        border = BorderStroke(1.dp, OcStroke),
+    ) {
         Row(
-            modifier = Modifier.align(Alignment.CenterEnd),
+            modifier = Modifier.padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            RoundIconButton(
-                iconRes = R.drawable.popup,
-                contentDescription = context.getString(R.string.ocui_modern_more_cd),
-                onClick = onMore,
-                modifier = Modifier.testTag("modern_more"),
+            Text(
+                text = context.getString(R.string.ocui_format_dialog_title).uppercase(),
+                color = OcTextSecondary,
+                fontSize = 9.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.8.sp,
+                maxLines = 1,
             )
-            Spacer(Modifier.width(8.dp))
-            RoundIconButton(
-                iconRes = R.drawable.settings,
-                contentDescription = context.getString(R.string.ocui_modern_settings_cd),
-                onClick = onSettings,
-                modifier = Modifier.testTag("modern_settings"),
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text = label,
+                color = if (format == CaptureFormat.JPG) OcTextPrimary else OcAccent,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+            )
+            Spacer(Modifier.width(3.dp))
+            Text(
+                text = "›",
+                color = OcTextSecondary,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
             )
         }
     }
+}
+
+private fun formatLabel(format: CaptureFormat): String = when (format) {
+    CaptureFormat.JPG -> "JPG"
+    CaptureFormat.RAW -> "RAW"
+    CaptureFormat.JPG_RAW -> "JPG+RAW"
 }
 
 @Composable
@@ -470,6 +577,7 @@ private fun BottomActionRow(
     onGallery: () -> Unit,
     onShutter: () -> Unit,
     onSwitchCamera: () -> Unit,
+    onGalleryPositioned: (Float, Float, Float) -> Unit,
 ) {
     val context = LocalContext.current
     Row(
@@ -488,6 +596,10 @@ private fun BottomActionRow(
                     .clickable(role = Role.Button, onClick = onGallery)
                     .semantics {
                         contentDescription = context.getString(R.string.ocui_modern_gallery_cd)
+                    }
+                    .onGloballyPositioned { coordinates ->
+                        val bounds = coordinates.boundsInWindow()
+                        onGalleryPositioned(bounds.center.x, bounds.center.y, bounds.width)
                     }
                     .testTag("gallery"),
                 contentAlignment = Alignment.Center,
@@ -647,18 +759,18 @@ private fun QuickLensPill(
 }
 
 @Composable
-private fun FormatPill(
-    requested: CaptureFormat,
+private fun FormatOptionsRow(
     effective: CaptureFormat,
     rawAvailable: Boolean,
     onSelect: (CaptureFormat) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     Surface(
         shape = CircleShape,
         color = OcBarSurface,
         border = BorderStroke(1.dp, OcStroke),
-        modifier = Modifier.testTag("format_pill"),
+        modifier = modifier.testTag("format_options"),
     ) {
         Row(
             modifier = Modifier.padding(4.dp),
@@ -667,11 +779,7 @@ private fun FormatPill(
             for (format in CaptureFormat.values()) {
                 val selected = format == effective
                 val enabled = !format.savesRaw || rawAvailable
-                val label = when (format) {
-                    CaptureFormat.JPG -> "JPG"
-                    CaptureFormat.RAW -> "RAW"
-                    CaptureFormat.JPG_RAW -> "JPG+RAW"
-                }
+                val label = formatLabel(format)
                 val cd = when (format) {
                     CaptureFormat.JPG -> context.getString(R.string.ocui_format_cd_jpg)
                     CaptureFormat.RAW -> context.getString(R.string.ocui_format_cd_raw)
@@ -679,24 +787,162 @@ private fun FormatPill(
                 }
                 Box(
                     modifier = Modifier
-                        .height(34.dp)
-                        .clip(RoundedCornerShape(17.dp))
+                        .height(42.dp)
+                        .clip(RoundedCornerShape(21.dp))
                         .background(if (selected) OcAccent else Color.Transparent)
                         .clickable(role = Role.Button) { onSelect(format) }
                         .semantics { contentDescription = cd }
                         .alpha(if (enabled) 1f else 0.32f)
-                        .padding(horizontal = 13.dp),
+                        .testTag("format_option_${format.name}")
+                        .padding(horizontal = 16.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
                         text = label,
                         color = if (selected) OcOnAccent else OcTextPrimary,
-                        fontSize = 12.sp,
+                        fontSize = 13.sp,
                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
                         maxLines = 1,
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun FormatSheet(
+    effective: CaptureFormat,
+    rawAvailable: Boolean,
+    onSelect: (CaptureFormat) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    SheetPanel(onDismiss = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(start = 20.dp, end = 20.dp, bottom = 24.dp)
+                .testTag("format_sheet"),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            SheetHandle()
+            Box(modifier = Modifier.fillMaxWidth()) {
+                SheetHeader(
+                    title = context.getString(R.string.ocui_format_dialog_title),
+                    onDone = onDismiss,
+                )
+            }
+            Text(
+                text = context.getString(R.string.ocui_format_dialog_subtitle),
+                color = OcTextSecondary,
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp),
+            )
+            Spacer(Modifier.height(18.dp))
+            FormatOptionsRow(
+                effective = effective,
+                rawAvailable = rawAvailable,
+                onSelect = onSelect,
+            )
+            if (!rawAvailable) {
+                Text(
+                    text = context.getString(R.string.ocui_format_raw_unavailable),
+                    color = OcWarning,
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(top = 12.dp),
+                )
+            }
+            Spacer(Modifier.height(12.dp))
+            Text(
+                text = context.getString(R.string.ocui_format_dialog_note),
+                color = OcTextSecondary,
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+}
+
+@Composable
+private fun PausedPreviewOverlay(
+    state: CameraScreenState,
+    onTrash: () -> Unit,
+    onShare: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(horizontal = 24.dp, vertical = 28.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            text = context.getString(R.string.ocui_modern_paused_hint),
+            color = OcTextSecondary,
+            fontSize = 13.sp,
+            modifier = Modifier.padding(bottom = 16.dp),
+        )
+        if (state.pauseActionsVisible) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("pause_actions"),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(62.dp)
+                        .clip(CircleShape)
+                        .background(OcBarSurface)
+                        .border(1.dp, OcStroke, CircleShape)
+                        .clickable(role = Role.Button, onClick = onTrash)
+                        .semantics { contentDescription = context.getString(R.string.trash) }
+                        .testTag("pause_trash"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.baseline_delete_white_48),
+                        contentDescription = null,
+                        tint = OcTextPrimary,
+                        modifier = Modifier.size(26.dp),
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .size(62.dp)
+                        .clip(CircleShape)
+                        .background(OcBarSurface)
+                        .border(1.dp, OcStroke, CircleShape)
+                        .clickable(role = Role.Button, onClick = onShare)
+                        .semantics { contentDescription = context.getString(R.string.share) }
+                        .testTag("pause_share"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.share),
+                        contentDescription = null,
+                        tint = OcTextPrimary,
+                        modifier = Modifier.size(26.dp),
+                    )
+                }
+            }
+        } else {
+            Text(
+                text = context.getString(R.string.ocui_modern_saving),
+                color = OcTextPrimary,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.testTag("pause_saving"),
+            )
         }
     }
 }
