@@ -633,7 +633,17 @@
         android:fadeScrollbars="false"
         android:scrollbarThumbVertical="@color/scrollview"
         />
-    
+
+    <!-- Fork exposure control: visible Auto / Shutter priority pill above the shutter controls -->
+    <com.example.opencameraui.ui.ShutterPriorityControlView
+        android:id="@+id/shutter_priority_control"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_alignParentBottom="true"
+        android:layout_centerHorizontal="true"
+        android:layout_marginBottom="132dp"
+        android:visibility="gone" />
+
     <ScrollView
         android:id="@+id/hide_container"
         android:layout_width="match_parent"

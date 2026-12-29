@@ -18,6 +18,7 @@ import com.example.opencameraui.lens.LensDescriptor;
 import com.example.opencameraui.lens.QuickLens;
 import com.example.opencameraui.lens.QuickLensPreferences;
 import com.example.opencameraui.lens.QuickLensResolver;
+import com.example.opencameraui.ui.ShutterPriorityControlView;
 
 import java.io.File;
 import java.io.IOException;
@@ -388,6 +389,10 @@ public class MainActivity extends AppCompatActivity implements PreferenceFragmen
         preview = new Preview(applicationInterface, (this.findViewById(R.id.preview)));
         if( MyDebug.LOG )
             Log.d(TAG, "onCreate: time after creating preview: " + (System.currentTimeMillis() - debug_time));
+
+        // Fork exposure control (visible Auto / Shutter priority UI on the legacy camera screen).
+        ShutterPriorityControlView exposureControl = findViewById(R.id.shutter_priority_control);
+        exposureControl.attachPreview(preview);
 
         if( settings_is_open ) {
             // must be done after creating preview

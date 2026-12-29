@@ -97,12 +97,64 @@ Initial camera-screen quick choices can stay within the device's responsive rang
 
 ### Range limits
 
-If the computed ISO is clamped and the brightness error remains significant for several samples, surface a non-blocking state:
+The controller reports a non-blocking limit state when:
 
-- At minimum ISO and still too bright: **over-exposed at 1/8000 s** (with the selected shutter).
-- At maximum ISO and still too dark: **under-exposed at 1/30 s**; optionally offer the nearest slower shutter as a one-tap suggestion.
+- the correction would need an ISO outside the device range and the error exceeds the 0.5 EV early-warning threshold; or
+- ISO is pinned at minimum/maximum and the remaining error is beyond the 0.25 EV settled tolerance.
+
+The second condition prevents the UI from sitting on "Adjusting…" forever when ISO cannot move any further. Zero measured luminance is treated as the darkest measurable value (not ignored), so a pitch-black preview can converge or report `TOO_DARK`; negative and non-finite luma samples are still ignored.
+
+Limit messages shown by the visible control:
+
+- At minimum ISO and still too bright: **Too bright at 1/125s — try a faster shutter.**
+- At maximum ISO and still too dark: **Too dark at 1/125s — try a slower shutter.**
 
 No automatic shutter change is allowed in `SHUTTER_PRIORITY`.
+
+## Visible control on the current camera screen
+
+Until the modern Compose camera screen replaces the legacy UI, `ShutterPriorityControlView` provides a visible overlay on the existing camera activity (`app/src/main/res/layout/activity_main.xml`).
+
+### Pill
+
+Centered above the shutter controls:
+
+- **Auto:** `A  Auto exposure` / `Tap to set shutter speed`.
+- **Shutter priority:** `S  1/125s` / live ISO state such as `ISO 1600 · Ready`, `ISO 1600 · Adjusting…`, `ISO 25500 · Too dark`, or `ISO 100 · Too bright`.
+- **Unsupported camera:** `Manual shutter unavailable` in the warning colour.
+- The pill is hidden in video mode. It is polled at 150 ms on the UI thread while its window is visible.
+
+### Exposure sheet
+
+Tapping the pill opens a bottom-sheet dialog:
+
+- **Auto / Shutter priority** segmented control.
+- **Shutter speed** grid: `1/2000s`, `1/1000s`, `1/500s`, `1/250s`, `1/125s`, `1/60s`, `1/30s`, `1/15s`, `1/8s`, filtered to the active camera's exposure range and kept within the 1/5 s preview-safe limit.
+- Live status line with the same ISO/limit state as the pill, using the warning colour for range limits.
+- Tapping outside, Back, or **Done** dismisses the sheet; the camera controls stay usable underneath.
+
+### Persistence
+
+- `preference_shutter_priority_enabled` (boolean) and `preference_shutter_priority_shutter_ns` (long) are stored in the app's default shared preferences.
+- Reopening the activity restores Shutter priority and the saved shutter speed before the camera finishes opening; Preview arms its native-AE baseline as soon as preview starts.
+- Selecting Auto clears only the enabled flag, so the last shutter speed is remembered for the next time Shutter priority is selected.
+- The defaults are `Auto` and a `1/60s` starting shutter speed.
+- Selecting a shutter speed while Auto is active uses that speed immediately. Tapping **Shutter priority** from Auto uses the saved shutter speed (or the nearest available preset).
+
+### Code
+
+- `ShutterPriorityControlView.kt` — pill, sheet, live state binding, persistence, and mode/shutter actions.
+- `ShutterSpeedOptions.kt` — preset list, device-range filtering, labels, and default/nearest selection, covered by JVM tests.
+- `Preview.startShutterPriority()`, `stopShutterPriority()`, and state getters from the engine integration above.
+- `ShutterPriorityControlInstrumentedTest` — on-device smoke test that opens the sheet, selects `1/60s`, waits for a converged or limit state, confirms camera/controller shutter agreement, and returns to Auto.
+
+Manual verification on the Motorola Edge 50 Pro (2026-12-28):
+
+- Pill rendered above the shutter with the expected Auto copy.
+- Sheet rendered with both mode buttons, all nine shutter presets, and live status.
+- Selecting `1/125s` switched the mode, highlighted the chip, and produced live ISO and range-limit states.
+- Tapping Auto restored native AE (`ISO 2088 1/25s` observed) and cleared the active state.
+- Tapping Shutter priority from Auto restored the saved `1/125s` and converged (`ISO 10159 · Ready` observed); restarting the app restored Shutter priority and the saved shutter.
 
 ## Mode transitions
 
@@ -129,10 +181,11 @@ Otherwise the mode is disabled with an explanation. Full manual mode follows the
 
 ## Verification
 
-Unit tests (42 tests currently passing in the fork's `com.example.opencameraui.*` packages):
+Unit tests (56 tests currently passing in the fork's `com.example.opencameraui.*` packages):
 
-- controller convergence from dark to bright and bright to dark, deadband, rate limiting, quantization, EV, explicit calibrated targets, clamping, warnings, and invalid inputs;
+- controller convergence from dark to bright and bright to dark, deadband, rate limiting, quantization, EV, explicit calibrated targets, clamping, boundary/early warnings, zero-luma handling, and invalid inputs;
 - luma metering conversion from ARGB sRGB pixels including centre weighting, highlight/shadow coverage, alpha handling, and validation;
+- shutter-speed preset filtering, labels, default/nearest selection, and unusual-range fallback;
 - quick-lens labels, default ordering, assigned subsets/order, duplicate/unknown IDs, empty assignment, stale assignment fallback, and primary fallback.
 
 On-device status (Motorola Edge 50 Pro):

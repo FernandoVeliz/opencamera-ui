@@ -11,7 +11,7 @@ Two capabilities are the focus of the fork:
 
 ## Project status
 
-Early development. The app builds with the placeholder identity and the legacy Open Camera UI is still shown. Shutter-priority auto ISO is implemented in the Camera2 engine and validated on the Motorola Edge 50 Pro; the camera-screen controls, JPG/RAW format selector, and replacement UI are next. The simplified rear lens API is implemented with computed labels and user assignment, ready for the new UI to consume.
+Early development. The app builds with the placeholder identity and the legacy Open Camera UI is still the main screen. A visible **Auto / Shutter priority** exposure pill and bottom-sheet panel now sit on top of that screen, backed by the Camera2 shutter-priority ISO loop validated on the Motorola Edge 50 Pro. The full replacement camera screen, visible quick-lens row, and JPG/RAW format selector are next; the simplified rear lens API is already implemented and ready for that UI.
 
 - [x] Fork imported with full upstream history
 - [x] Upstream remote and project remote configured
@@ -24,8 +24,9 @@ Early development. The app builds with the placeholder identity and the legacy O
 - [x] Camera2 enabled by default in the fork
 - [x] Rear lens catalog, field-of-view labels, assignable quick-lens preferences, and selection API
 - [x] On-device quick-lens switching verified for physical lenses 2, 3, and 5 (0.6x, 1x, 3x)
+- [x] Visible Auto / Shutter priority exposure pill and sheet on the current camera screen, with persisted selection
 - [ ] JPG / RAW / JPG + RAW capture pipeline
-- [ ] Modern camera screen with exposure sheet and quick-lens controls
+- [ ] Modern camera screen with visible quick-lens controls and the redesigned exposure sheet
 - [ ] Advanced settings home
 
 See [docs/architecture.md](docs/architecture.md), [docs/exposure-engine.md](docs/exposure-engine.md), and [docs/lens-selection.md](docs/lens-selection.md) for the technical plan and current status.

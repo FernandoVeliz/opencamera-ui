@@ -2,6 +2,36 @@
 <resources>
 
     <string name="app_name">OpenCam UI</string> <!-- placeholder fork name; shouldn't be translated -->
+
+    <!-- Fork exposure control (legacy-screen overlay until the modern camera screen replaces it) -->
+    <string name="ocui_exposure_auto_title">Auto exposure</string>
+    <string name="ocui_exposure_auto_pill_status">Tap to set shutter speed</string>
+    <string name="ocui_exposure_auto_panel_status">The camera chooses shutter speed and ISO.</string>
+    <string name="ocui_exposure_panel_title">Exposure</string>
+    <string name="ocui_exposure_done">Done</string>
+    <string name="ocui_exposure_panel_subtitle">Choose Auto, or pick a shutter speed. ISO stays automatic.</string>
+    <string name="ocui_exposure_mode_auto">Auto</string>
+    <string name="ocui_exposure_mode_priority">Shutter priority</string>
+    <string name="ocui_exposure_section_shutter">SHUTTER SPEED</string>
+    <string name="ocui_exposure_panel_note">Fixed shutter, automatic ISO. Switch to Auto at any time.</string>
+    <string name="ocui_exposure_starting">Starting auto ISO…</string>
+    <string name="ocui_exposure_metering_baseline">Metering auto exposure…</string>
+    <string name="ocui_exposure_adjusting">Adjusting…</string>
+    <string name="ocui_exposure_ready">Ready</string>
+    <string name="ocui_exposure_iso_ready">ISO %1$d · Ready</string>
+    <string name="ocui_exposure_iso_adjusting">ISO %1$d · Adjusting…</string>
+    <string name="ocui_exposure_iso_dark">ISO %1$d · Too dark</string>
+    <string name="ocui_exposure_iso_bright">ISO %1$d · Too bright</string>
+    <string name="ocui_exposure_too_dark_panel">ISO %1$d · Too dark at %2$s — try a slower shutter.</string>
+    <string name="ocui_exposure_too_bright_panel">ISO %1$d · Too bright at %2$s — try a faster shutter.</string>
+    <string name="ocui_exposure_iso_ready_panel">Auto ISO %1$d · Ready</string>
+    <string name="ocui_exposure_iso_adjusting_panel">Auto ISO %1$d · Adjusting…</string>
+    <string name="ocui_exposure_holding">Holding exposure for photo…</string>
+    <string name="ocui_exposure_unavailable">Manual shutter is not available on this camera.</string>
+    <string name="ocui_exposure_unavailable_short">Manual shutter unavailable</string>
+    <string name="ocui_exposure_open_cd">Exposure: %1$s. %2$s. Tap to change.</string>
+    <string name="ocui_exposure_badge_auto">A</string>
+    <string name="ocui_exposure_badge_priority">S</string>
     <string name="action_settings">Settings</string>
     <string name="action_popup">Popup settings</string>
     <string name="intro_ok">OK (This message won\'t show again)</string>
