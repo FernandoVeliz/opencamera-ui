@@ -634,6 +634,16 @@
         android:scrollbarThumbVertical="@color/scrollview"
         />
 
+    <!-- Fork quick rear-lens selector: 0.6x / 1x / 3x + Edit -->
+    <com.example.opencameraui.ui.QuickLensControlView
+        android:id="@+id/quick_lens_control"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_alignParentBottom="true"
+        android:layout_centerHorizontal="true"
+        android:layout_marginBottom="232dp"
+        android:visibility="gone" />
+
     <!-- Fork capture format selector: JPG / RAW / JPG+RAW -->
     <com.example.opencameraui.ui.CaptureFormatControlView
         android:id="@+id/capture_format_control"
