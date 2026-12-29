@@ -12,6 +12,7 @@ val OcOnAccent = Color(0xFF04241F)
 val OcBarSurface = Color(0xD912161C)
 val OcSheetSurface = Color(0xE012161C)
 val OcMoreSheetSurface = Color(0xB812161C)
+val OcHubBackground = Color(0xFF0E1217)
 val OcRaised = Color(0xEB262D38)
 val OcTextPrimary = Color.White
 val OcTextSecondary = Color(0xFFB8C2D0)

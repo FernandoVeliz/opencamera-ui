@@ -20,6 +20,7 @@ import com.example.opencameraui.lens.QuickLensPreferences;
 import com.example.opencameraui.lens.QuickLensResolver;
 import com.example.opencameraui.ui.CaptureFormatControlView;
 import com.example.opencameraui.ui.QuickLensControlView;
+import com.example.opencameraui.ui.PreferenceSubHostFragment;
 import com.example.opencameraui.ui.ShutterPriorityControlView;
 import com.example.opencameraui.ui.compose.ModernCameraUi;
 
@@ -43,6 +44,7 @@ import java.util.concurrent.Future;
 
 import android.Manifest;
 import android.app.Fragment;
+import android.app.FragmentManager;
 import android.content.pm.PackageInfo;
 import android.content.res.TypedArray;
 import android.graphics.Bitmap;
@@ -2786,8 +2788,20 @@ public class MainActivity extends AppCompatActivity implements PreferenceFragmen
     }
 
     public void openSettings() {
+        openSettings(null);
+    }
+
+    /** Fork: opens one legacy preference sub-screen directly, hosted by [PreferenceSubHostFragment].
+     *  Used by the Compose settings hub so every Open Camera category stays reachable.
+     */
+    public void openSettingsSubScreen(final String fragmentClassName) {
+        // Mirror clickedSettings(): ask the keyguard to dismiss first if the screen is locked.
+        KeyguardUtils.requireKeyguard(this, () -> openSettings(fragmentClassName));
+    }
+
+    private void openSettings(String subFragmentClassName) {
         if( MyDebug.LOG )
-            Log.d(TAG, "openSettings");
+            Log.d(TAG, "openSettings: " + subFragmentClassName);
         closePopup(); // important to close the popup to avoid confusing with back button callbacks
         preview.cancelTimer(); // best to cancel any timer, in case we take a photo while settings window is open, or when changing settings
         preview.cancelRepeat(); // similarly cancel the auto-repeat mode!
@@ -3045,11 +3059,23 @@ public class MainActivity extends AppCompatActivity implements PreferenceFragmen
 
         showPreview(false);
         setWindowFlagsForSettings(); // important to do after passing camera info into bundle, since this will close the camera
-        MyPreferenceFragment fragment = new MyPreferenceFragment();
-        fragment.setArguments(bundle);
-        // use commitAllowingStateLoss() instead of commit(), does to "java.lang.IllegalStateException: Can not perform this action after onSaveInstanceState" crash seen on Google Play
-        // see http://stackoverflow.com/questions/7575921/illegalstateexception-can-not-perform-this-action-after-onsaveinstancestate-wit
-        getFragmentManager().beginTransaction().add(android.R.id.content, fragment, "PREFERENCE_FRAGMENT").addToBackStack(null).commitAllowingStateLoss();
+        if( subFragmentClassName == null ) {
+            MyPreferenceFragment fragment = new MyPreferenceFragment();
+            fragment.setArguments(bundle);
+            // use commitAllowingStateLoss() instead of commit(), does to "java.lang.IllegalStateException: Can not perform this action after onSaveInstanceState" crash seen on Google Play
+            // see http://stackoverflow.com/questions/7575921/illegalstateexception-can-not-perform-this-action-after-onsaveinstancestate-wit
+            getFragmentManager().beginTransaction().add(android.R.id.content, fragment, "PREFERENCE_FRAGMENT").addToBackStack(null).commitAllowingStateLoss();
+        }
+        else {
+            // Fork: host a single legacy preference sub-screen (launched from the Compose settings hub)
+            // with the same settings bundle and close handling as the root preference screen.
+            PreferenceSubHostFragment host = new PreferenceSubHostFragment();
+            Bundle hostArgs = new Bundle();
+            hostArgs.putString(PreferenceSubHostFragment.ARG_FRAGMENT_CLASS, subFragmentClassName);
+            hostArgs.putBundle(PreferenceSubHostFragment.ARG_SETTINGS_ARGS, bundle);
+            host.setArguments(hostArgs);
+            getFragmentManager().beginTransaction().add(android.R.id.content, host, PreferenceSubHostFragment.TAG).addToBackStack(null).commitAllowingStateLoss();
+        }
     }
 
     @Override
@@ -3069,11 +3095,11 @@ public class MainActivity extends AppCompatActivity implements PreferenceFragmen
         fragment.setTargetFragment(caller, 0);
         if( MyDebug.LOG )
             Log.d(TAG, "replace fragment");
-        /*getFragmentManager().beginTransaction()
-                .replace(R.id.content, fragment)
-                .addToBackStack(null)
-                .commit();*/
-        getFragmentManager().beginTransaction().add(android.R.id.content, fragment, "PREFERENCE_FRAGMENT_"+pref.getFragment()).addToBackStack(null).commitAllowingStateLoss();
+        // Fork: a sub-screen hosted by PreferenceSubHostFragment lives in the host's child fragment
+        // manager, so nested preference screens (e.g. Bluetooth remote control) must be added there.
+        final FragmentManager fragmentManager = caller.getFragmentManager();
+        final int containerId = caller.getParentFragment() != null ? R.id.settings_host_container : android.R.id.content;
+        fragmentManager.beginTransaction().add(containerId, fragment, "PREFERENCE_FRAGMENT_"+pref.getFragment()).addToBackStack(null).commitAllowingStateLoss();
 
         /*
         // AndroidX version:
@@ -3312,12 +3338,12 @@ public class MainActivity extends AppCompatActivity implements PreferenceFragmen
     }
 
     private boolean settingsIsOpen() {
-        return getPreferenceFragment() != null;
+        return getPreferenceFragment() != null || getFragmentManager().findFragmentByTag(PreferenceSubHostFragment.TAG) != null;
     }
 
     /** Call when the settings is going to be closed.
      */
-    void settingsClosing() {
+    public void settingsClosing() {
         if( MyDebug.LOG )
             Log.d(TAG, "close settings");
         setWindowFlagsForCamera();
