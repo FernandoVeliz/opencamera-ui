@@ -15,9 +15,9 @@ Early development. The app builds with the placeholder identity. The camera scre
 
 - **Top bar:** live **flash** pill, `PHOTO / VIDEO` mode switch, **More** (opens Open Camera's quick-options popup: photo mode, timer, grid, resolution, auto-level, etc.), and **Settings** (opens the full legacy settings screen).
 - **Quick lenses:** a `0.6x · 1x · 3x` row above the other controls when a rear camera is active. Labels come from each lens's field of view, and **Edit** opens a sheet to assign which physical rear lenses appear (widest to narrowest, at least one kept).
-- **Capture format:** a `JPG · RAW · JPG+RAW` selector that saves the selected output(s) through Open Camera's RAW pipeline.
+- **Capture format:** a `CAPTURE FORMAT <JPG|RAW|JPG+RAW> ›` pill at the top. Tap to cycle the three formats; hold to open a dialog with the three options. It stays visible while lenses reconfigure.
 - **Exposure:** a pill and translucent bottom sheet where shutter speed and ISO each have an **Auto** toggle and a one-third-stop slider, giving Auto/Auto native AE, manual shutter + auto ISO (shutter priority), auto shutter + manual ISO (ISO priority), and full manual.
-- **Capture bar:** gallery thumbnail, shutter (photo / video record / stop), and camera switch. Viewfinder gestures (tap to focus, pinch zoom) stay on the real preview under the overlay.
+- **Capture bar:** gallery thumbnail, shutter (photo / video record / stop), and camera switch. Saved-media thumbnails animate into the bottom-left gallery button. With Pause preview enabled, Compose trash/share actions appear over the paused image. Viewfinder gestures (tap to focus, pinch zoom) stay on the real preview under the overlay.
 
 Advanced features remain reachable through **More** and **Settings**. The redesigned settings home and Compose-native replacements for the remaining legacy panels are still future work.
 

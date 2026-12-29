@@ -10,9 +10,9 @@ The main camera screen is now a Compose overlay on top of the real upstream `Pre
 
 ```text
 Top bar:    [ Flash pill ]      [ PHOTO | VIDEO ]      [ More ] [ Settings ]
+            [ CAPTURE FORMAT JPG › ]       <- tap cycles JPG / RAW / JPG+RAW; hold for options
             ...undimmed viewfinder with tap-to-focus, pinch-zoom, guides and ISO/shutter readout...
 Bottom:     [ 0.6x · 1x · 3x | Edit ]
-            [ JPG · RAW · JPG+RAW ]
             [ A  Auto exposure / Tap to adjust shutter and ISO  ▾ ]
             [ Gallery thumbnail ]   [ Shutter / Record ]   [ Switch camera ]
 ```
@@ -22,9 +22,11 @@ Bottom:     [ 0.6x · 1x · 3x | Edit ]
 - **More** opens Open Camera's existing quick-options popup (`clickedPopupSettings`): photo modes (STD, NR, DRO, HDR, Pano, Exposures, Focus bracket, X-NIGHT), timer, repeat, auto-level, resolution, grid, and the other quick toggles. `popup_container` is kept above the Compose view.
 - **Settings** calls `clickedSettings(null)` and opens the full upstream `SettingsActivity`, so every advanced Open Camera preference remains reachable.
 - **Quick lenses** uses the same `getQuickBackLenses()` / `selectLens()` / `setLensIncluded()` / `resetLensDefaults()` actions as the earlier overlay. **Edit** opens a translucent Compose **Quick lenses** sheet with lens labels, role + field of view, checkboxes, at-least-one rule, and **Reset to all lenses**.
-- **Capture format** uses `CaptureFormatControlView.selectFormat()`, `getRequestedFormat()`, `getEffectiveFormat()`, and `isRawAvailable()`; RAW segments dim when the active lens/photo mode cannot save RAW.
+- **Capture format** lives at the top as a compact `CAPTURE FORMAT <JPG|RAW|JPG+RAW> ›` pill. Tapping it cycles `JPG → RAW → JPG+RAW → JPG` via `CaptureFormatControlView.selectFormat()`; holding it (long press with haptic feedback) opens a translucent **Capture format** sheet showing the same three-segment selector (`JPG`, `RAW`, `JPG+RAW`) with RAW dimmed when unavailable. The pill is shown whenever not in video mode (not tied to controller readiness) and the bridge caches the last effective format/RAW availability across camera reconfiguration, so the pill neither disappears nor flashes `JPG` while switching lenses. Choosing an option in the sheet closes it only if `selectFormat()` accepted the change.
 - **Exposure** renders the same four programs. Tapping the pill opens a translucent Compose sheet with two **AUTO** toggles and custom third-stop sliders. Slider drags, Auto toggles, persistence, range limits, and status text all come from `ShutterPriorityControlView.snapshot()` and its action methods.
 - **Capture bar:** the gallery button opens the upstream gallery (`clickedGallery`), with a thumbnail copied from `MainActivity.gallery_bitmap`; the Canvas-drawn shutter calls `clickedTakePhoto(null)`; the camera-switch button calls `clickedSwitchCamera(null)`.
+- **Saved-media thumbnail animation:** the gallery button reports its window center/size via `onGloballyPositioned`; `CameraScreenBridge.updateThumbnailAnimationTarget()` forwards it to `MainActivity.updateModernThumbnailAnimationTarget()` → `DrawPreview.setModernThumbnailAnimationTarget()`. `DrawPreview.doThumbnailAnimation()` converts that window point into `Preview` canvas coordinates and animates the saved thumbnail from the preview center to the **bottom-left** gallery button (falling back to the legacy `R.id.gallery` view only when no modern target has been reported).
+- **Pause preview:** when `Preview.isPreviewPaused()` is true the normal top/bottom controls are hidden and `PausedPreviewOverlay` shows `Tap the preview to continue` with Compose **Trash** (`clickedTrash`) and **Share** (`clickedShare`) actions once `ImageSaver.getNRealImagesToSave() == 0` (a `Saving…` label is shown meanwhile). The paused image itself is still drawn on the real preview canvas by `DrawPreview`, and tapping the preview unpauses through upstream `Preview.touchEvent()`.
 
 All sheets are modal only via a transparent tap-outside layer (no dim scrim or backdrop) and **Done** / Back dismiss them. While a sheet is open the top bar, pills, and capture bar are hidden so they cannot ghost through the translucent panel.
 
@@ -48,7 +50,7 @@ Legacy controls remain in the hierarchy as **controllers** for the Compose scree
 
 ### State polling
 
-`CameraScreenBridge.readState()` builds an immutable `CameraScreenState` (camera ready, video/recording/busy flags, flash, quick/available/selected lenses, format flags, exposure snapshot, popup state). `ModernCameraScreen` polls it every 110 ms in a `LaunchedEffect` and copies `gallery_bitmap` when its reference changes (catching recycled-bitmap races). This keeps the first Compose iteration simple and avoids a new engine API surface; a future state-flow refactor can push updates from the existing callbacks instead of polling.
+`CameraScreenBridge.readState()` builds an immutable `CameraScreenState` (camera ready, video/recording/busy flags, pause-preview/action flags, flash, quick/available/selected lenses, format flags, exposure snapshot, popup state). `ModernCameraScreen` polls it every 110 ms in a `LaunchedEffect` and copies `gallery_bitmap` when its reference changes (catching recycled-bitmap races). The bridge caches the last effective capture format and RAW availability while `getCameraController() == null` and reports the requested raw format for that gap, avoiding format-label flicker during lens/mode reconfiguration. This keeps the first Compose iteration simple and avoids a new engine API surface; a future state-flow refactor can push updates from the existing callbacks instead of polling.
 
 User actions call existing `MainActivity` methods (`clickedTakePhoto`, `clickedSwitchVideo`, `clickedSwitchCamera`, `clickedGallery`, `clickedSettings`, `clickedPopupSettings`) and the three controllers. No camera-controller internals are called from Compose.
 
@@ -71,26 +73,33 @@ In `DrawPreview.updateSettings()`, the fork hides the legacy time, free-memory, 
 
 ## Verification
 
-### Automated (Motorola Edge 50 Pro, Android 14, 2026-12-28/29)
+### Automated (Motorola Edge 50 Pro, Android 14, 2026-12-28/29, all device runs over wireless debugging `192.168.100.10:5555`)
 
-- **JVM unit tests:** 100 pass (unchanged; the new UI is covered on-device).
-- **Instrumented tests:** 9 pass across the fork suite, including the new `ModernCameraScreenInstrumentedTest` (2 tests):
+- **JVM unit tests:** 100 pass (unchanged; the UI is covered on-device).
+- **Instrumented tests:** 10 pass across the fork suite, including the new `ModernCameraScreenInstrumentedTest` (3 tests):
   - `modernControlsDriveLensSheetExposureSheetAndPopup`
-    - asserts the Compose controls (flash, mode switch, More, Settings, gallery, switch camera, lens labels, format labels) exist over the preview;
+    - asserts the Compose controls (flash, mode switch, More, Settings, gallery, switch camera, lens labels, top format pill) exist over the preview;
+    - verifies the thumbnail-animation target equals the gallery button's window center/size (`DrawPreview.getModernThumbnailAnimationTarget*`), i.e. bottom-left;
+    - long-presses the top format pill, asserts the three-option **Capture format** dialog (`JPG`, `RAW`, `JPG+RAW`), and closes it;
     - opens the lens sheet, hides `3x`, resets all lenses, closes the sheet;
     - opens the exposure sheet, swipes the custom shutter slider out of Auto, waits for shutter-priority activation, taps AUTO to restore Auto, toggles ISO AUTO into ISO priority and back, closes the sheet;
     - opens and closes the legacy More popup above Compose.
   - `modernControlsSwitchFormatLensCameraVideoAndCapture`
-    - switches format `JPG → RAW → JPG` and waits for camera reconfiguration each time;
-    - switches lenses `1x → 0.6x → 1x` from the quick row;
+    - taps the top format pill through `JPG → RAW → JPG+RAW → JPG` and waits for the preference/effective format and camera reconfiguration each time;
+    - switches lenses `1x → 0.6x → 1x` from the quick row, asserting the top format pill is present immediately after each tap and after the switch;
     - clicks the Compose shutter, waits for a new file in `/sdcard/DCIM/OpenCamera`, then deletes it and rescans;
-    - switches `PHOTO → VIDEO` and back, verifying photo-only pills hide in video;
+    - switches `PHOTO → VIDEO` and back, verifying photo-only controls (including the top format pill) hide in video;
     - switches to the front camera (lens row hides) and back.
+  - `pausePreviewShowsComposeTrashActionAndDeletesTheCapture`
+    - enables `preference_pause_preview`, captures through the Compose shutter, waits for the paused preview and Compose **Trash**/**Share** actions, clicks **Trash**, verifies the capture file is deleted and the preview resumes;
+    - restores the pause preference afterwards.
 - Existing device suites (`QuickLensControlInstrumentedTest`, `CaptureFormatControlInstrumentedTest` ×2, `ShutterPriorityControlInstrumentedTest`, `ShutterPriorityInstrumentedTest` ×2, `LensProbeInstrumentedTest`) all still pass on top of the Compose overlay.
 
 ### Manual checks on the Edge 50 Pro
 
-- Main layout: flash `Off` pill, `PHOTO | VIDEO` switch, More, Settings, quick-lens pill, format pill, exposure pill, gallery thumbnail, white ring/disc shutter, switch-camera button render over the preview; legacy controls are completely hidden (no ghosting or shadows).
+- Format top pill (follow-ups pass): tapping `CAPTURE FORMAT JPG ›` cycled the preference `JPG → RAW → JPG+RAW → JPG` (verified `preference_raw` each step); holding opened the translucent **Capture format** sheet with the three-option `JPG / RAW / JPG+RAW` selector, and choosing `RAW` selected `preference_raw_only`. With RAW selected on the rear camera, switching `1x → 0.6x` kept the top format pill visible throughout the lens reconfiguration.
+- Saved-media animation: burst screenshots around a front-camera capture captured the flying thumbnail mid-flight heading down-left from the preview centre; the following frame showed it settled into the bottom-left gallery thumbnail (previously it flew to the old legacy gallery position, now occupied by the Compose switch-camera button).
+- Main layout (follow-ups): flash `Off` pill, `PHOTO | VIDEO` switch, More, Settings, second-row `CAPTURE FORMAT JPG ›` pill, quick-lens pill, exposure pill, gallery thumbnail, white ring/disc shutter, switch-camera button render over the preview; legacy controls are completely hidden (no ghosting or shadows).
 - Tap on the viewfinder shows focus brackets at the tap point (Compose touch passthrough).
 - Exposure sheet: drag shutter slider from Auto to `1/60s` → shutter priority begins, legacy readout shows `ISO 25500 1/60s`, sheet shows `ISO 25500 · Too dark at 1/60s — try a slower shutter.` in amber; tapping Shutter AUTO restores Auto. Dragging ISO while shutter manual gives full manual (`1/8s · ISO 1000`, status `Manual exposure — shutter and ISO are fixed.`). Tapping Shutter AUTO in full manual moves to ISO priority (`Auto shutter 1/20s · ISO 1000 · Ready`); tapping ISO AUTO restores full Auto.
 - Lens sheet: three lens rows with roles/FOV and checkboxes; hiding `3x` persists `quick_back_lenses_0=3<unit separator>2`, hides `3x` from the row; **Reset to all lenses** restores all three and removes the key.
@@ -109,10 +118,11 @@ All manually captured DNG/JPG/MP4 test files were removed afterwards; only pre-e
 ## Limitations and follow-ups
 
 - **Legacy panels still used:** More opens the upstream `PopupView` (legacy look and anchor, upper-left area of the preview) and Settings opens the legacy preferences. Replacing those with Compose screens is the next UI milestone.
-- **Pause preview overlay:** with `Pause preview` enabled in legacy settings (default off), upstream pauses the preview and shows its trash/share buttons on the legacy overlay, which is under the cover. It has not been adapted to Compose yet.
 - **Legacy HUD preferences:** the Settings toggles for on-screen time, storage, battery, and multi-camera ID are currently ignored by the Compose screen; ISO/exposure, RAW-only badge, and zoom text remain. A Compose HUD can read those preferences later.
-- **Hidden controllers remain in the XML layout:** `QuickLensControlView`, `CaptureFormatControlView`, and `ShutterPriorityControlView` still do useful state/controller work while hidden under the cover. A cleanup pass can extract their state logic into non-view controllers and remove the XML views and polling from the legacy classes.
+- **Pause preview Share action:** the Compose overlay invokes `clickedShare`/`shareLastImage` like the legacy button, and the instrumentation test asserts the Share button is present alongside Trash; the system share chooser itself was not exercised in automation.
+- **Hidden controllers remain in the XML layout:** `QuickLensControlView`, `CaptureFormatControlView`, and `ShutterPriorityControlView` still do useful state/controller work while hidden under the cover, and the legacy `R.id.gallery` view is still used as the animation fallback when the Compose target is unavailable. A cleanup pass can extract their state logic into non-view controllers and remove the XML views/polling from the legacy classes.
 - **Polling:** the Compose state bridge polls every 110 ms; it is cheap on the Edge 50 Pro but should become callback/StateFlow-driven as more screens are added.
 - **Orientation/layout:** the Compose layout is verified in portrait; it fills width/height and should adapt, but dedicated landscape layouts and tablets were not checked.
 - **Mode-switch test timing:** `ModernCameraScreenInstrumentedTest` waits for the semantics-enabled state before tapping the photo/video switch because the bridge polls; this also protects against stale busy state right after a capture.
 - **Legacy viewfinder info position:** the ISO readout is still drawn at the preview's top-left by `DrawPreview`; a Compose HUD would allow consistent styling.
+- **Wireless debug transport:** all 2026-12-29 follow-up runs used `adb connect 192.168.100.10:5555` with `ANDROID_SERIAL=192.168.100.10:5555` (no USB attached).
