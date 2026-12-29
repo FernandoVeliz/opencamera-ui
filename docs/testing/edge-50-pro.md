@@ -69,7 +69,7 @@ Measured from `CameraCharacteristics` via a device probe:
 | `2` | 5.895 mm | f/1.4 | 70.01° | 1.000x | `1x` |
 | `5` | 7.06 mm | f/2.0 | 28.97° | 2.711x | `3x` |
 
-Physical ID `2` matches the logical camera `0` focal length and aperture, so it is the primary lens. `QuickLensResolver` therefore produces the default row `0.6x`, `1x`, `3x`. Lens switching through `MainActivity.selectBackLens()` is implemented; on-device verification is pending the next unlocked test run.
+Physical ID `2` matches the logical camera `0` focal length and aperture, so it is the primary lens. `QuickLensResolver` therefore produces the default row `0.6x`, `1x`, `3x`. `LensProbeInstrumentedTest` passed on 2026-12-28: `selectBackLens("2")`, `("3")`, and `("5")` each opened their physical camera through logical index `0` with the expected per-lens ISO/exposure ranges, and saved quick-lens assignments resolved correctly.
 
 ## Test checklist
 
@@ -87,13 +87,14 @@ Status values: `Not run`, `In progress`, `Pass`, `Fail`, `Blocked`.
 | Exposure | Shutter priority: -1.5 EV lowers ISO and returning to 0 EV restores it | Pass (instrumented test, ~2 s each direction in dim ~10 fps scene) |
 | Exposure | Shutter priority holds shutter across 20 captures | Not run |
 | Exposure | Shutter priority converges in bright, indoor, and dark scenes | In progress (dim scene pass; bright scene pending) |
-| Exposure | Still capture freezes ISO and resumes loop | In progress (test written, device locked) |
+| Exposure | Still capture freezes ISO and resumes loop | Pass (2026-12-28, ISO 25500 and shutter 99,765,336 ns held; loop resumed) |
+| Exposure | Saved capture EXIF matches held shutter/ISO | Pass (ExposureTime 0.099765336 s, ISO 25500, main f/1.4 lens) |
 | Exposure | ISO min/max warnings appear at limits | In progress (observed TOO_DARK while tuning; dedicated limit test pending) |
-| Exposure | Lens switch updates ranges and re-seeds ISO | Not run |
-| Exposure | Unsupported camera disables manual modes cleanly | Not run (front camera as manual/RAW-capable fallback, logical-only edge case untested) |
-| Lens | Default quick labels are 0.6x, 1x, 3x from physical IDs 3, 2, 5 | Pass (unit + device characteristics probe) |
-| Lens | Assignment subset/order/empty/reset works | In progress (unit tests pass; on-device test pending) |
-| Lens | Selecting 0.6x, 1x, 3x opens physical cameras 3, 2, 5 | Blocked by device lock screen on last run |
+| Exposure | Lens switch updates ranges and re-seeds ISO | In progress (per-lens ranges confirmed; explicit SP convergence after switch pending) |
+| Exposure | Unsupported camera disables manual modes cleanly | Not run (front camera is manual/RAW-capable; an unsupported logical-only device is still needed) |
+| Lens | Default quick labels are 0.6x, 1x, 3x from physical IDs 3, 2, 5 | Pass (unit + on-device `LensProbeInstrumentedTest`) |
+| Lens | Assignment subset/order/empty/reset works | Pass (`[3,2,5]` → assign `[5,3]` → empty → reset `[3,2,5]`) |
+| Lens | Selecting 0.6x, 1x, 3x opens physical cameras 3, 2, 5 | Pass (`selectBackLens` opened `2`, `3`, `5` through logical camera `0`) |
 | Format | JPG only -> one `.jpg` file | Not run |
 | Format | RAW only -> one `.dng` file, no `.jpg` | Not run |
 | Format | JPG + RAW -> paired `.jpg` and `.dng` with matching names | Not run |

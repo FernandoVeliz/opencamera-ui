@@ -67,7 +67,10 @@ The assignment sheet will use `getAvailableBackQuickLenses()` as choices and `as
 
 ## Status
 
-- Pure label/selection logic and tests are implemented and pass.
-- Catalog and MainActivity API compile.
+- Pure label/selection logic and tests are implemented and pass (12 unit tests in `QuickLensResolverTest`).
 - The Edge 50 Pro characteristics probe confirmed the physical ID/FOV table above.
-- On-device quick-lens switching assertions are written in `LensProbeInstrumentedTest`, but the physical camera switch has not yet completed on-device because the last test run was blocked by the device lock screen. This remains the first pending device check for lens selection.
+- `LensProbeInstrumentedTest` passes on the Edge 50 Pro:
+  - default quick lenses resolve to IDs `[3, 2, 5]` with labels `[0.6x, 1x, 3x]`;
+  - assigning `[5, 3]` produces `[3x, 0.6x]`; an explicit empty assignment hides the selector; reset restores defaults;
+  - `selectBackLens()` opens physical cameras `2`, `3`, and `5` through logical camera `0`, with previews starting successfully and `getSelectedBackLensId()` reporting the chosen lens;
+  - the lens ranges reported after switching match the HAL data: physical `2` has max ISO 25500 and max exposure 252.8 ms; physical `3` and `5` have max ISO 1600 and max exposure about 250 ms.

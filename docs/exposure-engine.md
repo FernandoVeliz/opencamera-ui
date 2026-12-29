@@ -139,12 +139,15 @@ On-device status (Motorola Edge 50 Pro):
 
 - **Passed:** baseline capture from native AE at shutter 90-100 ms, seed ISO 25500, converged in ~0.5 s with error within 0.04 EV (trace run).
 - **Passed:** a -1.5 EV change lowered ISO 25500 → 12800 → 10159 with two cooldown-separated updates, converging in ~2.0 s at ~10 fps preview; returning to 0 EV raised ISO back to 25500 in ~2.0 s; stable error < 0.13 EV and no oscillation (trace run).
-- **Passed:** automated `ShutterPriorityInstrumentedTest` (baseline, -1.5 EV, return to 0 EV) against real Camera2.
-- **Pending:** still-capture freeze/resume instrumentation test (code present; last run blocked by a locked device screen), 20-capture EXIF audit, lens-switch persistence, and limits under deliberate bright/dark scenes.
+- **Passed:** automated `ShutterPriorityInstrumentedTest` against real Camera2:
+  - `shutterPriorityConvergesAndRespondsToEv` (baseline, -1.5 EV, return to 0 EV; final run at 1/11 s shutter: ISO 25500 → 8063 → 25500, steady errors 0.03-0.07 EV);
+  - `stillCaptureHoldsIsoAndKeepsShutterPriorityActive` (capture froze ISO at 25500 with shutter 99,765,336 ns; shutter priority stayed active, loop resumed, and frozen cleared).
+- **Passed:** saved capture EXIF check for the freeze test photo: `ExposureTime = 0.099765336 s`, `ISO = 25500`, main f/1.4 lens, matching the held shutter and ISO. The test photo was removed from the device afterwards.
+- **Pending:** shutter priority across a physical lens switch (preview start should re-arm the baseline and apply the per-lens ISO/exposure ranges), 20-capture EXIF audit across bright/indoor/dark scenes, and deliberate limit-warning tests.
 
 Follow-up tuning after those tests:
 
 - Evaluate whether the cooldown can be shortened in bright 30 fps scenes without losing stability.
-- Verify EXIF `ExposureTime` and `PhotographicSensitivity` in saved JPEGs.
 - Add brightness-target offset only if real-world tests show the native-AE baseline is consistently too dark/bright for user expectations.
 - Implement long-exposure preview/still ISO conversion for cameras with >1/5 s support.
+- Decide whether SP should be rejected when HDR/expo-bracketing/burst modes are selected; the modern UI will disable incompatible modes while shutter priority is active.

@@ -20,10 +20,10 @@ Early development. The app builds with the placeholder identity and the legacy O
 - [x] Baseline launch, rear preview, front preview, and camera switching verified on the Edge 50 Pro
 - [x] Pure shutter-priority ISO controller and unit tests
 - [x] Preview luma metering and shutter-priority loop wired into the Camera2 engine
-- [x] Shutter-priority baseline and EV transitions validated on the Edge 50 Pro
+- [x] Shutter-priority baseline, EV transitions, capture freeze/resume, and saved EXIF validated on the Edge 50 Pro
 - [x] Camera2 enabled by default in the fork
 - [x] Rear lens catalog, field-of-view labels, assignable quick-lens preferences, and selection API
-- [ ] On-device quick-lens switching verification (test written, blocked by device lock screen)
+- [x] On-device quick-lens switching verified for physical lenses 2, 3, and 5 (0.6x, 1x, 3x)
 - [ ] JPG / RAW / JPG + RAW capture pipeline
 - [ ] Modern camera screen with exposure sheet and quick-lens controls
 - [ ] Advanced settings home
