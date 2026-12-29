@@ -264,6 +264,9 @@ class CameraScreenBridge(
 
     fun openSettings() = activity.clickedSettings(null)
 
+    /** Opens a single legacy preference sub-screen hosted by [PreferenceSubHostFragment]. */
+    fun openSettingsSubScreen(fragmentClassName: String) = activity.openSettingsSubScreen(fragmentClassName)
+
     fun togglePopup() = activity.clickedPopupSettings(null)
 
     fun closePopup() = activity.closePopup()

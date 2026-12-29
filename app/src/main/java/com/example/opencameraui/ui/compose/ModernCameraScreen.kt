@@ -89,6 +89,15 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
+import net.sourceforge.opencamera.PreferenceSubCameraControlsMore
+import net.sourceforge.opencamera.PreferenceSubGUI
+import net.sourceforge.opencamera.PreferenceSubLicences
+import net.sourceforge.opencamera.PreferenceSubLocation
+import net.sourceforge.opencamera.PreferenceSubPhoto
+import net.sourceforge.opencamera.PreferenceSubPreview
+import net.sourceforge.opencamera.PreferenceSubProcessing
+import net.sourceforge.opencamera.PreferenceSubSettingsManager
+import net.sourceforge.opencamera.PreferenceSubVideo
 import net.sourceforge.opencamera.R
 import java.util.Date
 import java.util.Locale
@@ -111,6 +120,7 @@ fun ModernCameraScreen(bridge: CameraScreenBridge) {
         val context = LocalContext.current
         var state by remember { mutableStateOf(bridge.readState()) }
         var sheet by remember { mutableStateOf(CameraSheet.NONE) }
+        var showSettingsHub by remember { mutableStateOf(false) }
         var galleryImage by remember { mutableStateOf<ImageBitmap?>(null) }
         var lastGalleryRef by remember { mutableStateOf<Bitmap?>(null) }
 
@@ -133,7 +143,13 @@ fun ModernCameraScreen(bridge: CameraScreenBridge) {
         // Close a sheet automatically if its controls are no longer valid (front camera, video).
         if (sheet == CameraSheet.LENSES && state.selectedLensId == null) sheet = CameraSheet.NONE
 
-        BackHandler(enabled = sheet != CameraSheet.NONE) { sheet = CameraSheet.NONE }
+        BackHandler(enabled = showSettingsHub || sheet != CameraSheet.NONE) {
+            if (showSettingsHub) {
+                showSettingsHub = false
+            } else {
+                sheet = CameraSheet.NONE
+            }
+        }
 
         fun closePopupThen(action: () -> Unit) {
             if (state.popupOpen) bridge.closePopup()
@@ -146,6 +162,23 @@ fun ModernCameraScreen(bridge: CameraScreenBridge) {
                 .windowInsetsPadding(WindowInsets.statusBars),
         ) {
             val current = state
+            if (showSettingsHub) {
+                // Compose settings home: every legacy preference screen stays reachable through
+                // the category rows, and the camera UI is removed from composition while it is up.
+                SettingsHub(
+                    onOpenCategory = { fragmentClassName ->
+                        showSettingsHub = false
+                        sheet = CameraSheet.NONE
+                        bridge.openSettingsSubScreen(fragmentClassName)
+                    },
+                    onOpenLegacySettings = {
+                        showSettingsHub = false
+                        sheet = CameraSheet.NONE
+                        bridge.openSettings()
+                    },
+                    onDismiss = { showSettingsHub = false },
+                )
+            } else {
             // While a sheet is open (or the preview is paused after a capture) only the sheet /
             // pause actions are drawn over the undimmed viewfinder.
             if (sheet == CameraSheet.NONE && !current.isPreviewPaused) {
@@ -170,7 +203,7 @@ fun ModernCameraScreen(bridge: CameraScreenBridge) {
                     onSettings = {
                         sheet = CameraSheet.NONE
                         if (current.popupOpen) bridge.closePopup()
-                        bridge.openSettings()
+                        showSettingsHub = true
                     },
                     onFormatCycle = {
                         closePopupThen { bridge.cycleFormat() }
@@ -272,7 +305,7 @@ fun ModernCameraScreen(bridge: CameraScreenBridge) {
                     onToggleAutoStabilise = { bridge.toggleAutoStabilise() },
                     onAllSettings = {
                         sheet = CameraSheet.NONE
-                        bridge.openSettings()
+                        showSettingsHub = true
                     },
                     onDismiss = { sheet = CameraSheet.NONE },
                 )
@@ -298,8 +331,183 @@ fun ModernCameraScreen(bridge: CameraScreenBridge) {
                     modifier = Modifier.align(Alignment.Center),
                 )
             }
+            }
         }
     }
+}
+
+// ----- Settings hub -----------------------------------------------------------------------------
+
+private data class SettingsHubCategory(
+    val fragmentClass: String,
+    val titleRes: Int,
+    val summaryRes: Int,
+    val tag: String,
+)
+
+private val settingsCameraCategories = listOf(
+    SettingsHubCategory(PreferenceSubPhoto::class.java.name, R.string.ocui_settings_photo, R.string.ocui_settings_photo_summary, "settings_item_photo"),
+    SettingsHubCategory(PreferenceSubVideo::class.java.name, R.string.ocui_settings_video, R.string.ocui_settings_video_summary, "settings_item_video"),
+    SettingsHubCategory(PreferenceSubCameraControlsMore::class.java.name, R.string.ocui_settings_controls, R.string.ocui_settings_controls_summary, "settings_item_controls"),
+    SettingsHubCategory(PreferenceSubPreview::class.java.name, R.string.ocui_settings_preview, R.string.ocui_settings_preview_summary, "settings_item_preview"),
+    SettingsHubCategory(PreferenceSubGUI::class.java.name, R.string.ocui_settings_gui, R.string.ocui_settings_gui_summary, "settings_item_gui"),
+    SettingsHubCategory(PreferenceSubLocation::class.java.name, R.string.ocui_settings_location, R.string.ocui_settings_location_summary, "settings_item_location"),
+    SettingsHubCategory(PreferenceSubProcessing::class.java.name, R.string.ocui_settings_processing, R.string.ocui_settings_processing_summary, "settings_item_processing"),
+)
+
+private val settingsAppCategories = listOf(
+    SettingsHubCategory(PreferenceSubSettingsManager::class.java.name, R.string.ocui_settings_manager, R.string.ocui_settings_manager_summary, "settings_item_manager"),
+    SettingsHubCategory(PreferenceSubLicences::class.java.name, R.string.ocui_settings_licences, R.string.ocui_settings_licences_summary, "settings_item_licences"),
+)
+
+/**
+ * Compose settings home. Lists every legacy Open Camera preference category and opens the
+ * existing preference screen for it (hosted by PreferenceSubHostFragment), so all upstream
+ * settings stay reachable while category screens can be migrated to Compose one at a time.
+ */
+@Composable
+private fun SettingsHub(
+    onOpenCategory: (String) -> Unit,
+    onOpenLegacySettings: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    Surface(
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag("settings_hub"),
+        color = OcHubBackground,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 28.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(OcBarSurface)
+                        .border(1.dp, OcStroke, CircleShape)
+                        .clickable(role = Role.Button, onClick = onDismiss)
+                        .semantics { contentDescription = context.getString(R.string.ocui_settings_back) }
+                        .testTag("settings_back"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "‹",
+                        color = OcTextPrimary,
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Text(
+                    text = context.getString(R.string.ocui_settings_title),
+                    color = OcTextPrimary,
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+            Text(
+                text = context.getString(R.string.ocui_settings_subtitle),
+                color = OcTextSecondary,
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
+                modifier = Modifier.padding(top = 10.dp),
+            )
+            SettingsSectionHeader(context.getString(R.string.ocui_settings_section_camera))
+            for (category in settingsCameraCategories) {
+                SettingsCategoryRow(category = category, onOpenCategory = onOpenCategory)
+            }
+            SettingsSectionHeader(context.getString(R.string.ocui_settings_section_app))
+            for (category in settingsAppCategories) {
+                SettingsCategoryRow(category = category, onOpenCategory = onOpenCategory)
+            }
+            SettingsSectionHeader(context.getString(R.string.ocui_settings_section_legacy))
+            SettingsHubRow(
+                title = context.getString(R.string.ocui_settings_legacy),
+                summary = context.getString(R.string.ocui_settings_legacy_summary),
+                tag = "settings_item_legacy",
+                onClick = onOpenLegacySettings,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SettingsCategoryRow(
+    category: SettingsHubCategory,
+    onOpenCategory: (String) -> Unit,
+) {
+    val context = LocalContext.current
+    SettingsHubRow(
+        title = context.getString(category.titleRes),
+        summary = context.getString(category.summaryRes),
+        tag = category.tag,
+        onClick = { onOpenCategory(category.fragmentClass) },
+    )
+}
+
+@Composable
+private fun SettingsHubRow(
+    title: String,
+    summary: String,
+    tag: String,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 8.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(OcRaised)
+            .clickable(role = Role.Button, onClick = onClick)
+            .testTag(tag)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                color = OcTextPrimary,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+            )
+            Text(
+                text = summary,
+                color = OcTextSecondary,
+                fontSize = 11.sp,
+                lineHeight = 15.sp,
+                modifier = Modifier.padding(top = 2.dp),
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = "›",
+            color = OcAccent,
+            fontSize = 18.sp,
+            fontWeight = FontWeight.Bold,
+        )
+    }
+}
+
+@Composable
+private fun SettingsSectionHeader(title: String) {
+    Text(
+        text = title,
+        color = OcTextSecondary,
+        fontSize = 11.sp,
+        fontWeight = FontWeight.Bold,
+        letterSpacing = 1.1.sp,
+        modifier = Modifier.padding(top = 18.dp, bottom = 2.dp),
+    )
 }
 
 // ----- Top bar ----------------------------------------------------------------------------------

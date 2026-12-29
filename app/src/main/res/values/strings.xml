@@ -121,6 +121,35 @@
     <string name="ocui_exposure_shutter_auto_value">S Auto</string>
     <string name="ocui_exposure_iso_auto_value">ISO Auto</string>
 
+    <!-- Fork Compose settings hub -->
+    <string name="ocui_settings_title">Settings</string>
+    <string name="ocui_settings_back">Back</string>
+    <string name="ocui_settings_subtitle">Open a category to change its Open Camera preferences.</string>
+    <string name="ocui_settings_section_camera">CAMERA</string>
+    <string name="ocui_settings_section_app">APP</string>
+    <string name="ocui_settings_section_legacy">ALL SETTINGS</string>
+    <string name="ocui_settings_photo">Photo</string>
+    <string name="ocui_settings_photo_summary">Resolution, JPEG quality, RAW, photo stamp and EXIF tags.</string>
+    <string name="ocui_settings_video">Video</string>
+    <string name="ocui_settings_video_summary">Stabilisation, output format, audio, bitrate and frame rate.</string>
+    <string name="ocui_settings_controls">Camera controls</string>
+    <string name="ocui_settings_controls_summary">Touch capture, pause preview, volume keys, save folder and remote control.</string>
+    <string name="ocui_settings_preview">Preview</string>
+    <string name="ocui_settings_preview_summary">Preview size, overlays, HUD items, histogram, guides and focus peaking.</string>
+    <string name="ocui_settings_gui">On-screen GUI</string>
+    <string name="ocui_settings_gui_summary">Visible icons and controls, immersive mode and keep screen on.</string>
+    <string name="ocui_settings_location">Location</string>
+    <string name="ocui_settings_location_summary">GPS location, compass direction and timestamp data.</string>
+    <string name="ocui_settings_processing">Processing</string>
+    <string name="ocui_settings_processing_summary">Anti-banding, edge mode and noise-reduction mode.</string>
+    <string name="ocui_settings_manager">Settings manager</string>
+    <string name="ocui_settings_manager_summary">Save, restore or reset all Open Camera preferences.</string>
+    <string name="ocui_settings_licences">Open source licences</string>
+    <string name="ocui_settings_licences_summary">Licence notices for the components used by Open Camera.</string>
+    <string name="ocui_settings_legacy">Full settings list</string>
+    <string name="ocui_settings_legacy_summary">Online help, camera API, privacy policy and about.</string>
+    <string name="ocui_settings_item_cd">Open %1$s settings</string>
+
     <!-- Fork Compose More sheet: brief photo-mode descriptions -->
     <string name="photo_mode_desc_standard">Standard single photo</string>
     <string name="photo_mode_desc_noise_reduction">Low-light noise reduction</string>

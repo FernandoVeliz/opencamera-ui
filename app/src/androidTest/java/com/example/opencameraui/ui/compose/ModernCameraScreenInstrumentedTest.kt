@@ -18,6 +18,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.opencameraui.capture.CaptureFormat
 import com.example.opencameraui.ui.CaptureFormatControlView
+import com.example.opencameraui.ui.PreferenceSubHostFragment
 import com.example.opencameraui.ui.ShutterPriorityControlView
 import net.sourceforge.opencamera.MainActivity
 import net.sourceforge.opencamera.R
@@ -249,6 +250,60 @@ class ModernCameraScreenInstrumentedTest {
         composeRule.onNodeWithTag("sheet_done").performScrollTo().performClick()
         waitNoNode("more_sheet")
         waitNode("modern_more")
+    }
+
+    @Test
+    fun settingsHubOpensLegacyCategoriesAndReturnsToCamera() {
+        normalizeState()
+
+        // Settings opens the Compose hub instead of the legacy preference list directly.
+        composeRule.onNodeWithTag("modern_settings").performClick()
+        waitNode("settings_hub")
+        val categories = listOf(
+            "settings_item_photo",
+            "settings_item_video",
+            "settings_item_controls",
+            "settings_item_preview",
+            "settings_item_gui",
+            "settings_item_location",
+            "settings_item_processing",
+            "settings_item_manager",
+            "settings_item_licences",
+            "settings_item_legacy",
+        )
+        categories.forEach { tag ->
+            composeRule.onNodeWithTag(tag).performScrollTo().assertExists()
+        }
+
+        // Back inside the hub returns to the camera without opening any legacy screen.
+        composeRule.onNodeWithTag("settings_back").performScrollTo().performClick()
+        waitNoNode("settings_hub")
+        waitNode("modern_more")
+
+        // A category row opens the existing legacy preference sub-screen for that category.
+        composeRule.onNodeWithTag("modern_settings").performClick()
+        waitNode("settings_hub")
+        composeRule.onNodeWithTag("settings_item_photo").performScrollTo().performClick()
+        composeRule.waitUntil(12_000) {
+            activity.fragmentManager.findFragmentByTag(PreferenceSubHostFragment.TAG) != null
+        }
+        // Back from the hosted sub-screen closes settings and resumes the camera.
+        composeRule.runOnUiThread { activity.onBackPressedDispatcher.onBackPressed() }
+        composeRule.waitUntil(15_000) {
+            activity.fragmentManager.findFragmentByTag(PreferenceSubHostFragment.TAG) == null
+        }
+        waitNode("modern_more")
+        composeRule.waitUntil(25_000) { previewReady() }
+
+        // "Full settings list" still opens the complete legacy root preference screen.
+        composeRule.onNodeWithTag("modern_settings").performClick()
+        waitNode("settings_hub")
+        composeRule.onNodeWithTag("settings_item_legacy").performScrollTo().performClick()
+        composeRule.waitUntil(12_000) { activity.getPreferenceFragment() != null }
+        composeRule.runOnUiThread { activity.fragmentManager.popBackStackImmediate() }
+        composeRule.waitUntil(15_000) { activity.getPreferenceFragment() == null }
+        waitNode("modern_more")
+        composeRule.waitUntil(25_000) { previewReady() }
     }
 
     @Test
