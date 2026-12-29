@@ -105,8 +105,8 @@
     <string name="ocui_modern_sheet_handle_cd">Sheet handle</string>
     <string name="ocui_format_top_cd">Capture format: %1$s. Tap to cycle, hold for options.</string>
     <string name="ocui_format_dialog_title">Capture format</string>
-    <string name="ocui_format_dialog_subtitle">Choose what gets saved. Tap the top button to cycle, or hold it for this dialog.</string>
-    <string name="ocui_format_dialog_note">Tap the CAPTURE FORMAT button at the top to cycle JPG, RAW and JPG+RAW.</string>
+    <string name="ocui_format_dialog_subtitle">Choose what gets saved. Tap the format button next to PHOTO/VIDEO to cycle, or hold it for this dialog.</string>
+    <string name="ocui_format_dialog_note">Tap the format button next to PHOTO/VIDEO to cycle JPG, RAW and JPG+RAW.</string>
     <string name="ocui_modern_paused_hint">Tap the preview to continue</string>
     <string name="ocui_modern_saving">Saving…</string>
     <string name="action_settings">Settings</string>
