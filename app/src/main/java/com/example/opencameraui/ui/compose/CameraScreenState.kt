@@ -2,6 +2,8 @@ package com.example.opencameraui.ui.compose
 
 import android.content.Context
 import android.hardware.camera2.CameraExtensionCharacteristics
+import android.os.Handler
+import android.os.Looper
 import android.preference.PreferenceManager
 import com.example.opencameraui.capture.CaptureFormat
 import com.example.opencameraui.lens.QuickLens
@@ -13,6 +15,7 @@ import net.sourceforge.opencamera.MainActivity
 import net.sourceforge.opencamera.MyApplicationInterface
 import net.sourceforge.opencamera.PreferenceKeys
 import net.sourceforge.opencamera.R
+import net.sourceforge.opencamera.cameracontroller.CameraController
 import net.sourceforge.opencamera.preview.Preview
 
 /** One photo mode choice shown in the Compose More sheet. */
@@ -45,6 +48,10 @@ data class CameraScreenState(
     val isPreviewPaused: Boolean = false,
     val pauseActionsVisible: Boolean = false,
     val photoModes: List<PhotoModeOption> = emptyList(),
+    val resolutionEntries: List<String> = emptyList(),
+    val resolutionIndex: Int = 0,
+    val whiteBalanceEntries: List<String> = emptyList(),
+    val whiteBalanceIndex: Int = 0,
     val timerEntries: List<String> = emptyList(),
     val timerIndex: Int = 0,
     val repeatEntries: List<String> = emptyList(),
@@ -86,6 +93,54 @@ class CameraScreenBridge(
     private val allFocusEntries = activity.resources.getStringArray(R.array.focus_mode_entries).toList()
     private val nrModeEntries = activity.resources.getStringArray(R.array.preference_nr_mode_entries).toList()
     private val nrModeValues = activity.resources.getStringArray(R.array.preference_nr_mode_values).toList()
+
+    // Resolution stepper: keep the last known size list so the row does not disappear while the
+    // camera controller is briefly null during reconfiguration. The delayed settings update
+    // debounces rapid stepper taps, mirroring the legacy PopupView resolution stepper.
+    private var cachedResolutionSizes: List<CameraController.Size> = emptyList()
+    private val resolutionHandler = Handler(Looper.getMainLooper())
+    private val resolutionApplyRunnable = Runnable {
+        if (!activity.isFinishing && !activity.isDestroyed) {
+            activity.updateForSettings(true, "", true, false)
+        }
+    }
+
+    private fun resolutionKey(): String = PreferenceKeys.getResolutionPreferenceKey(
+        preview.getCameraId(),
+        activity.getApplicationInterface().getCameraIdSPhysicalPref(),
+    )
+
+    private fun resolutionSizes(): List<CameraController.Size> {
+        val sizes = if (preview.getCameraController() != null) {
+            preview.getSupportedPictureSizes(true)
+        } else {
+            null
+        }
+        if (!sizes.isNullOrEmpty()) {
+            // Legacy PopupView lists resolutions low to high.
+            cachedResolutionSizes = sizes.toMutableList().apply { reverse() }
+        }
+        return cachedResolutionSizes
+    }
+
+    private fun parseResolution(value: String?): Pair<Int, Int>? {
+        val parts = value?.trim()?.split(" ") ?: return null
+        if (parts.size != 2) return null
+        val width = parts[0].toIntOrNull() ?: return null
+        val height = parts[1].toIntOrNull() ?: return null
+        return width to height
+    }
+
+    /** White-balance entries + raw values, matching the legacy PopupView white-balance list. */
+    private fun whiteBalanceOptions(): Pair<List<String>, List<String>> {
+        if (preview.getCameraController() == null) return emptyList<String>() to emptyList()
+        if (activity.getApplicationInterface().isCameraExtensionPref()) return emptyList<String>() to emptyList()
+        val values = preview.getSupportedWhiteBalances() ?: return emptyList<String>() to emptyList()
+        if (values.isEmpty()) return emptyList<String>() to emptyList()
+        val mainUI = activity.getMainUI()
+        val labels = values.map { mainUI.getEntryForWhiteBalance(it) }
+        return labels to values
+    }
 
     private data class PhotoModeDef(
         val mode: MyApplicationInterface.PhotoMode,
@@ -191,6 +246,35 @@ class CameraScreenBridge(
                     selected = it.mode == currentPhotoMode,
                 )
             }
+        val showResolution = !isVideo && currentPhotoMode != MyApplicationInterface.PhotoMode.Panorama
+        val resolutionList = if (showResolution) resolutionSizes() else emptyList()
+        val resolutionLabels = resolutionList.map {
+            "${it.width} x ${it.height} (${Preview.getMPString(it.width, it.height)})"
+        }
+        val savedResolution = parseResolution(sharedPrefs.getString(resolutionKey(), null))
+        val currentPicture = preview.getCurrentPictureSize()
+        var resolutionIndex = resolutionList.indexOfFirst { size ->
+            savedResolution != null &&
+                size.width == savedResolution.first && size.height == savedResolution.second
+        }
+        if (resolutionIndex < 0) {
+            resolutionIndex = resolutionList.indexOfFirst { size ->
+                currentPicture != null &&
+                    size.width == currentPicture.width && size.height == currentPicture.height
+            }
+        }
+        resolutionIndex = resolutionIndex.coerceAtLeast(0)
+        val whiteBalanceLabels: List<String>
+        val whiteBalanceValues: List<String>
+        whiteBalanceOptions().let { (labels, values) ->
+            whiteBalanceLabels = labels
+            whiteBalanceValues = values
+        }
+        val whiteBalancePref = sharedPrefs.getString(
+            PreferenceKeys.WhiteBalancePreferenceKey,
+            CameraController.WHITE_BALANCE_DEFAULT,
+        ) ?: CameraController.WHITE_BALANCE_DEFAULT
+        val whiteBalanceIndex = whiteBalanceValues.indexOf(whiteBalancePref).coerceAtLeast(0)
         val timerPref = sharedPrefs.getString(PreferenceKeys.TimerPreferenceKey, "0") ?: "0"
         val timerIndex = timerValues.indexOf(timerPref).coerceAtLeast(0)
         val repeatPref = sharedPrefs.getString(PreferenceKeys.RepeatModePreferenceKey, "1") ?: "1"
@@ -228,6 +312,10 @@ class CameraScreenBridge(
             isPreviewPaused = paused,
             pauseActionsVisible = savingDone,
             photoModes = photoModes,
+            resolutionEntries = resolutionLabels,
+            resolutionIndex = resolutionIndex,
+            whiteBalanceEntries = whiteBalanceLabels,
+            whiteBalanceIndex = whiteBalanceIndex,
             timerEntries = timerEntries,
             timerIndex = timerIndex,
             repeatEntries = repeatEntries,
@@ -350,6 +438,66 @@ class CameraScreenBridge(
         if (next == current) return
         app.setNRMode(nrModeValues[next])
         preview.setupBurstMode()
+    }
+
+    fun stepResolution(delta: Int) {
+        val sizes = resolutionSizes()
+        if (sizes.isEmpty()) return
+        val prefs = PreferenceManager.getDefaultSharedPreferences(activity)
+        val key = resolutionKey()
+        val saved = parseResolution(prefs.getString(key, null))
+        val current = preview.getCurrentPictureSize()
+        var index = sizes.indexOfFirst { size ->
+            saved != null && size.width == saved.first && size.height == saved.second
+        }
+        if (index < 0) {
+            index = sizes.indexOfFirst { size ->
+                current != null && size.width == current.width && size.height == current.height
+            }
+        }
+        if (index < 0) index = 0
+        val next = (index + delta).coerceIn(0, sizes.lastIndex)
+        if (next == index) return
+        val size = sizes[next]
+        prefs.edit().putString(key, "${size.width} ${size.height}").apply()
+        resolutionHandler.removeCallbacks(resolutionApplyRunnable)
+        resolutionHandler.postDelayed(
+            resolutionApplyRunnable,
+            if (activity.getApplicationInterface().isCameraExtensionPref()) 800L else 400L,
+        )
+    }
+
+    fun stepWhiteBalance(delta: Int) {
+        val (_, values) = whiteBalanceOptions()
+        if (values.isEmpty()) return
+        val prefs = PreferenceManager.getDefaultSharedPreferences(activity)
+        val currentValue = prefs.getString(
+            PreferenceKeys.WhiteBalancePreferenceKey,
+            CameraController.WHITE_BALANCE_DEFAULT,
+        ) ?: CameraController.WHITE_BALANCE_DEFAULT
+        val current = values.indexOf(currentValue).coerceAtLeast(0)
+        val next = (current + delta).coerceIn(0, values.lastIndex)
+        if (next == current) return
+        val value = values[next]
+        prefs.edit().putString(PreferenceKeys.WhiteBalancePreferenceKey, value).apply()
+        val controller = preview.getCameraController() ?: return
+        var temperature = -1
+        if (value == "manual") {
+            val currentWhiteBalance = controller.getWhiteBalance()
+            if (currentWhiteBalance == null || currentWhiteBalance != "manual") {
+                // Mirror PopupView.switchToWhiteBalance: seed manual WB from the live capture
+                // result temperature when the device reports one.
+                if (controller.captureResultHasWhiteBalanceTemperature()) {
+                    temperature = controller.captureResultWhiteBalanceTemperature()
+                    prefs.edit().putInt(PreferenceKeys.WhiteBalanceTemperaturePreferenceKey, temperature).apply()
+                }
+            }
+        }
+        controller.setWhiteBalance(value)
+        if (temperature > 0) {
+            controller.setWhiteBalanceTemperature(temperature)
+            activity.setManualWBSeekbar()
+        }
     }
 
     fun stepGrid(delta: Int) {
