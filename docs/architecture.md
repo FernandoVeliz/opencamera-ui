@@ -86,6 +86,14 @@ The camera engine stays in its upstream packages. The fork adds a UI/state layer
 
 Detailed shutter-priority design: [exposure-engine.md](exposure-engine.md).
 
+### Implementation snapshot
+
+- `Preview` owns the active shutter-priority state, baseline capture, metering path, ISO cooldown, and freeze/resume hooks around still capture. The pure controller and luma meter live under `com.example.opencameraui.exposure`.
+- `CameraController2` itself did not need a new capture API yet: `setExposureTime()` followed by `setManualISO()` and per-step `setISO()` already produce the required `AE_MODE_OFF` requests. The fork's change is who decides ISO and when.
+- Rear quick-lens support is implemented as `BackLensCatalog`, `QuickLensResolver`, `QuickLensPreferences`, and `MainActivity` methods under `com.example.opencameraui.lens`. See [lens-selection.md](lens-selection.md).
+- The fork defaults to Camera2 via `PreferenceKeys.CameraAPIPreferenceDefault`.
+- The legacy XML UI is still the only camera UI. The Compose layer and exposure/format/lens controls described above remain to be built.
+
 ## Upstream merge policy
 
 - Keep `upstream` as a read-only remote fetched from SourceForge.

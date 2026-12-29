@@ -12,6 +12,13 @@ import net.sourceforge.opencamera.ui.HorizontalWheelView;
 import net.sourceforge.opencamera.ui.MainUI;
 import net.sourceforge.opencamera.ui.ManualSeekbars;
 
+import com.example.opencameraui.lens.BackLensCamera;
+import com.example.opencameraui.lens.BackLensCatalog;
+import com.example.opencameraui.lens.LensDescriptor;
+import com.example.opencameraui.lens.QuickLens;
+import com.example.opencameraui.lens.QuickLensPreferences;
+import com.example.opencameraui.lens.QuickLensResolver;
+
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
@@ -20,6 +27,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.Hashtable;
 import java.util.List;
 import java.util.Locale;
@@ -129,6 +137,10 @@ public class MainActivity extends AppCompatActivity implements PreferenceFragmen
     private MagneticSensor magneticSensor;
     //private SpeechControl speechControl;
     private MultiCamHandler multiCamHandler;
+
+    // Fork feature: simplified quick lens selector for the rear logical camera.
+    private BackLensCatalog quickLensCatalog;
+    private QuickLensPreferences quickLensPreferences;
 
     private Preview preview;
     private OrientationEventListener orientationEventListener;
@@ -2049,6 +2061,124 @@ public class MainActivity extends AppCompatActivity implements PreferenceFragmen
                 this.push_info_toast_text = toast_string;
             }
         }
+    }
+
+    private BackLensCatalog getQuickLensCatalog() {
+        if( quickLensCatalog == null )
+            quickLensCatalog = new BackLensCatalog(this);
+        return quickLensCatalog;
+    }
+
+    private QuickLensPreferences getQuickLensPreferences() {
+        if( quickLensPreferences == null )
+            quickLensPreferences = new QuickLensPreferences(this);
+        return quickLensPreferences;
+    }
+
+    /** The current back logical camera, or the default back camera while the front camera is active. */
+    private BackLensCamera getQuickLensTargetCamera() {
+        BackLensCatalog catalog = getQuickLensCatalog();
+        BackLensCamera current = catalog.findCamera(getActualCameraId());
+        return current != null ? current : catalog.defaultBackCamera();
+    }
+
+    /** All physical rear lenses that can be assigned to quick selection. */
+    public List<LensDescriptor> getAvailableBackLenses() {
+        BackLensCamera camera = getQuickLensTargetCamera();
+        return camera == null ? Collections.emptyList() : camera.getLenses();
+    }
+
+    /**
+     * Quick-select buttons for the rear camera, in display order. If the user has assigned a
+     * subset, only those lenses are returned. Labels such as "0.6x" and "3x" are derived from
+     * each lens's field of view relative to the primary lens.
+     */
+    public List<QuickLens> getQuickBackLenses() {
+        BackLensCamera camera = getQuickLensTargetCamera();
+        if( camera == null )
+            return Collections.emptyList();
+        List<String> saved_ids = getQuickLensPreferences().getSavedIds(camera.getLogicalCameraId());
+        return QuickLensResolver.resolve(camera.getLenses(), saved_ids);
+    }
+
+    /** All available rear lenses with their computed quick labels, ignoring any saved subset. */
+    public List<QuickLens> getAvailableBackQuickLenses() {
+        BackLensCamera camera = getQuickLensTargetCamera();
+        if( camera == null )
+            return Collections.emptyList();
+        return QuickLensResolver.resolve(camera.getLenses(), null);
+    }
+
+    /**
+     * Assign which physical rear lenses are quickly selectable and in what order.
+     * An empty list intentionally hides the quick selector; pass null to restore the default
+     * (all lenses, widest to narrowest). Unknown IDs are ignored.
+     */
+    public void assignQuickBackLenses(List<String> physicalIds) {
+        BackLensCamera camera = getQuickLensTargetCamera();
+        if( camera == null )
+            return;
+        if( physicalIds == null ) {
+            resetQuickBackLenses();
+            return;
+        }
+        Set<String> available = new HashSet<>();
+        for(LensDescriptor lens : camera.getLenses()) {
+            available.add(lens.getPhysicalId());
+        }
+        List<String> normalized = new ArrayList<>();
+        for(String physicalId : physicalIds) {
+            if( physicalId != null && available.contains(physicalId) && !normalized.contains(physicalId) )
+                normalized.add(physicalId);
+        }
+        if( normalized.isEmpty() && !physicalIds.isEmpty() ) {
+            // None of the supplied IDs exist on this camera: keep the previous assignment.
+            return;
+        }
+        getQuickLensPreferences().saveIds(camera.getLogicalCameraId(), normalized);
+    }
+
+    /** Restore the default quick lenses: every physical rear lens, widest to narrowest. */
+    public void resetQuickBackLenses() {
+        BackLensCamera camera = getQuickLensTargetCamera();
+        if( camera != null )
+            getQuickLensPreferences().clear(camera.getLogicalCameraId());
+    }
+
+    /** Switch to a physical rear lens directly (for example "3" for ultra-wide). */
+    public boolean selectBackLens(String physicalId) {
+        BackLensCamera camera = getQuickLensTargetCamera();
+        if( camera == null || physicalId == null )
+            return false;
+        boolean known = false;
+        for(LensDescriptor lens : camera.getLenses()) {
+            if( lens.getPhysicalId().equals(physicalId) ) {
+                known = true;
+                break;
+            }
+        }
+        if( !known )
+            return false;
+        userSwitchToCamera(camera.getCameraIndex(), physicalId);
+        return true;
+    }
+
+    /**
+     * Physical ID of the rear lens currently in use, or the primary lens when the logical camera
+     * is on auto lens selection. Returns null while the front camera is active.
+     */
+    public String getSelectedBackLensId() {
+        BackLensCamera camera = getQuickLensTargetCamera();
+        if( camera == null || getActualCameraId() != camera.getCameraIndex() )
+            return null;
+        String physical_id = applicationInterface.getCameraIdSPhysicalPref();
+        if( physical_id != null )
+            return physical_id;
+        for(LensDescriptor lens : camera.getLenses()) {
+            if( lens.isPrimary() )
+                return lens.getPhysicalId();
+        }
+        return null;
     }
 
     public void userSwitchToCamera(int cameraId, String cameraIdSPhysical) {

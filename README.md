@@ -11,7 +11,7 @@ Two capabilities are the focus of the fork:
 
 ## Project status
 
-Early development. The upstream app builds with the placeholder identity and its legacy UI is still in place. The first shutter-priority ISO controller module is implemented and unit-tested, but is not yet connected to the camera engine.
+Early development. The app builds with the placeholder identity and the legacy Open Camera UI is still shown. Shutter-priority auto ISO is implemented in the Camera2 engine and validated on the Motorola Edge 50 Pro; the camera-screen controls, JPG/RAW format selector, and replacement UI are next. The simplified rear lens API is implemented with computed labels and user assignment, ready for the new UI to consume.
 
 - [x] Fork imported with full upstream history
 - [x] Upstream remote and project remote configured
@@ -19,12 +19,16 @@ Early development. The upstream app builds with the placeholder identity and its
 - [x] Initial Motorola Edge 50 Pro Camera2 capability survey recorded
 - [x] Baseline launch, rear preview, front preview, and camera switching verified on the Edge 50 Pro
 - [x] Pure shutter-priority ISO controller and unit tests
-- [ ] Exposure modes and ISO controller wired into the camera engine
+- [x] Preview luma metering and shutter-priority loop wired into the Camera2 engine
+- [x] Shutter-priority baseline, EV transitions, capture freeze/resume, and saved EXIF validated on the Edge 50 Pro
+- [x] Camera2 enabled by default in the fork
+- [x] Rear lens catalog, field-of-view labels, assignable quick-lens preferences, and selection API
+- [x] On-device quick-lens switching verified for physical lenses 2, 3, and 5 (0.6x, 1x, 3x)
 - [ ] JPG / RAW / JPG + RAW capture pipeline
-- [ ] Modern camera screen
+- [ ] Modern camera screen with exposure sheet and quick-lens controls
 - [ ] Advanced settings home
 
-See [docs/architecture.md](docs/architecture.md) and [docs/exposure-engine.md](docs/exposure-engine.md) for the technical plan.
+See [docs/architecture.md](docs/architecture.md), [docs/exposure-engine.md](docs/exposure-engine.md), and [docs/lens-selection.md](docs/lens-selection.md) for the technical plan and current status.
 
 ## Upstream base
 
