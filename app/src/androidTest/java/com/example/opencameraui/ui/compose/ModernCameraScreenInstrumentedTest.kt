@@ -192,11 +192,48 @@ class ModernCameraScreenInstrumentedTest {
         waitNoNode("exposure_sheet")
         waitNode("exposure_pill")
 
-        // More opens/closes the legacy advanced quick-options popup above Compose.
+        // More opens the Compose quick-options sheet with photo mode, timer, grid, auto-level
+        // and an All settings shortcut.
         composeRule.onNodeWithTag("modern_more").performClick()
-        composeRule.waitUntil(8_000) { activity.popupIsOpen() }
-        composeRule.onNodeWithTag("modern_more").performClick()
-        composeRule.waitUntil(8_000) { !activity.popupIsOpen() }
+        waitNode("more_sheet")
+        composeRule.onNodeWithTag("photo_mode_std").assertExists()
+        composeRule.onNodeWithTag("timer_next").assertExists()
+        composeRule.onNodeWithTag("grid_next").assertExists()
+        composeRule.onNodeWithTag("more_all_settings").assertExists()
+        val timerBefore = prefs().getString("preference_timer", "0")
+        composeRule.onNodeWithTag("timer_next").performClick()
+        composeRule.waitUntil(8_000) {
+            prefs().getString("preference_timer", "0") != timerBefore
+        }
+        waitEnabled("timer_prev")
+        composeRule.onNodeWithTag("timer_prev").performClick()
+        composeRule.waitUntil(8_000) {
+            prefs().getString("preference_timer", "0") == timerBefore
+        }
+        val gridBefore = prefs().getString("preference_grid", "preference_grid_none")
+        composeRule.onNodeWithTag("grid_next").performClick()
+        composeRule.waitUntil(8_000) {
+            prefs().getString("preference_grid", "preference_grid_none") != gridBefore
+        }
+        waitEnabled("grid_prev")
+        composeRule.onNodeWithTag("grid_prev").performClick()
+        composeRule.waitUntil(8_000) {
+            prefs().getString("preference_grid", "preference_grid_none") == gridBefore
+        }
+        if (composeRule.onAllNodesWithTag("more_auto_level").fetchSemanticsNodes().isNotEmpty()) {
+            val autoBefore = prefs().getBoolean("preference_auto_stabilise", false)
+            composeRule.onNodeWithTag("more_auto_level").performClick()
+            composeRule.waitUntil(8_000) {
+                prefs().getBoolean("preference_auto_stabilise", false) != autoBefore
+            }
+            composeRule.onNodeWithTag("more_auto_level").performClick()
+            composeRule.waitUntil(8_000) {
+                prefs().getBoolean("preference_auto_stabilise", false) == autoBefore
+            }
+        }
+        composeRule.onNodeWithTag("sheet_done").performClick()
+        waitNoNode("more_sheet")
+        waitNode("modern_more")
     }
 
     @Test

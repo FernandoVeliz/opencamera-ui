@@ -1,6 +1,8 @@
 package com.example.opencameraui.ui.compose
 
 import android.content.Context
+import android.hardware.camera2.CameraExtensionCharacteristics
+import android.preference.PreferenceManager
 import com.example.opencameraui.capture.CaptureFormat
 import com.example.opencameraui.lens.QuickLens
 import com.example.opencameraui.ui.CaptureFormatControlView
@@ -8,8 +10,17 @@ import com.example.opencameraui.ui.ExposureUiSnapshot
 import com.example.opencameraui.ui.QuickLensControlView
 import com.example.opencameraui.ui.ShutterPriorityControlView
 import net.sourceforge.opencamera.MainActivity
+import net.sourceforge.opencamera.MyApplicationInterface
+import net.sourceforge.opencamera.PreferenceKeys
 import net.sourceforge.opencamera.R
 import net.sourceforge.opencamera.preview.Preview
+
+/** One photo mode choice shown in the Compose More sheet. */
+data class PhotoModeOption(
+    val prefValue: String,
+    val label: String,
+    val selected: Boolean,
+)
 
 /** Immutable state polled from the camera engine for the modern Compose camera screen. */
 data class CameraScreenState(
@@ -32,6 +43,13 @@ data class CameraScreenState(
     val popupOpen: Boolean = false,
     val isPreviewPaused: Boolean = false,
     val pauseActionsVisible: Boolean = false,
+    val photoModes: List<PhotoModeOption> = emptyList(),
+    val timerEntries: List<String> = emptyList(),
+    val timerIndex: Int = 0,
+    val gridEntries: List<String> = emptyList(),
+    val gridIndex: Int = 0,
+    val supportsAutoStabilise: Boolean = false,
+    val autoStabilise: Boolean = false,
 )
 
 /**
@@ -47,6 +65,49 @@ class CameraScreenBridge(
     private val formatControl: CaptureFormatControlView,
     private val quickLensControl: QuickLensControlView,
 ) {
+    private val timerEntries = activity.resources.getStringArray(R.array.preference_timer_entries).toList()
+    private val timerValues = activity.resources.getStringArray(R.array.preference_timer_values).toList()
+    private val gridEntries = activity.resources.getStringArray(R.array.preference_grid_entries).toList()
+    private val gridValues = activity.resources.getStringArray(R.array.preference_grid_values).toList()
+
+    private data class PhotoModeDef(
+        val mode: MyApplicationInterface.PhotoMode,
+        val prefValue: String,
+        val labelRes: Int,
+    )
+
+    private val photoModeDefs = listOf(
+        PhotoModeDef(MyApplicationInterface.PhotoMode.Standard, "preference_photo_mode_std", R.string.photo_mode_standard),
+        PhotoModeDef(MyApplicationInterface.PhotoMode.NoiseReduction, "preference_photo_mode_noise_reduction", R.string.photo_mode_noise_reduction),
+        PhotoModeDef(MyApplicationInterface.PhotoMode.DRO, "preference_photo_mode_dro", R.string.photo_mode_dro),
+        PhotoModeDef(MyApplicationInterface.PhotoMode.HDR, "preference_photo_mode_hdr", R.string.photo_mode_hdr),
+        PhotoModeDef(MyApplicationInterface.PhotoMode.Panorama, "preference_photo_mode_panorama", R.string.photo_mode_panorama),
+        PhotoModeDef(MyApplicationInterface.PhotoMode.FastBurst, "preference_photo_mode_fast_burst", R.string.photo_mode_fast_burst),
+        PhotoModeDef(MyApplicationInterface.PhotoMode.ExpoBracketing, "preference_photo_mode_expo_bracketing", R.string.photo_mode_expo_bracketing),
+        PhotoModeDef(MyApplicationInterface.PhotoMode.FocusBracketing, "preference_photo_mode_focus_bracketing", R.string.photo_mode_focus_bracketing),
+        PhotoModeDef(MyApplicationInterface.PhotoMode.X_Auto, "preference_photo_mode_x_auto", R.string.photo_mode_x_auto),
+        PhotoModeDef(MyApplicationInterface.PhotoMode.X_HDR, "preference_photo_mode_x_hdr", R.string.photo_mode_x_hdr),
+        PhotoModeDef(MyApplicationInterface.PhotoMode.X_Night, "preference_photo_mode_x_night", R.string.photo_mode_x_night),
+        PhotoModeDef(MyApplicationInterface.PhotoMode.X_Bokeh, "preference_photo_mode_x_bokeh", R.string.photo_mode_x_bokeh),
+        PhotoModeDef(MyApplicationInterface.PhotoMode.X_Beauty, "preference_photo_mode_x_beauty", R.string.photo_mode_x_beauty),
+    )
+
+    private fun photoModeSupported(def: PhotoModeDef): Boolean = when (def.mode) {
+        MyApplicationInterface.PhotoMode.Standard -> true
+        MyApplicationInterface.PhotoMode.NoiseReduction -> activity.supportsNoiseReduction()
+        MyApplicationInterface.PhotoMode.DRO -> activity.supportsDRO()
+        MyApplicationInterface.PhotoMode.HDR -> activity.supportsHDR()
+        MyApplicationInterface.PhotoMode.Panorama -> activity.supportsPanorama()
+        MyApplicationInterface.PhotoMode.FastBurst -> activity.supportsFastBurst()
+        MyApplicationInterface.PhotoMode.ExpoBracketing -> activity.supportsExpoBracketing()
+        MyApplicationInterface.PhotoMode.FocusBracketing -> activity.supportsFocusBracketing()
+        MyApplicationInterface.PhotoMode.X_Auto -> activity.supportsCameraExtension(CameraExtensionCharacteristics.EXTENSION_AUTOMATIC)
+        MyApplicationInterface.PhotoMode.X_HDR -> activity.supportsCameraExtension(CameraExtensionCharacteristics.EXTENSION_HDR)
+        MyApplicationInterface.PhotoMode.X_Night -> activity.supportsCameraExtension(CameraExtensionCharacteristics.EXTENSION_NIGHT)
+        MyApplicationInterface.PhotoMode.X_Bokeh -> activity.supportsCameraExtension(CameraExtensionCharacteristics.EXTENSION_BOKEH)
+        MyApplicationInterface.PhotoMode.X_Beauty -> activity.supportsCameraExtension(CameraExtensionCharacteristics.EXTENSION_BEAUTY)
+    }
+
     // Keep the format UI stable while the camera controller is briefly absent during a lens or
     // mode switch: show the requested raw format instead of flashing JPG for a polling tick.
     private var cachedEffectiveFormat: CaptureFormat? = null
@@ -80,6 +141,16 @@ class CameraScreenBridge(
         val paused = preview.isPreviewPaused()
         val savingDone = paused &&
             activity.getApplicationInterface().getImageSaver().getNRealImagesToSave() == 0
+        val sharedPrefs = PreferenceManager.getDefaultSharedPreferences(activity)
+        val currentPhotoMode = activity.getApplicationInterface().getPhotoMode()
+        val photoModes = if (isVideo) emptyList() else photoModeDefs
+            .filter { photoModeSupported(it) }
+            .map { PhotoModeOption(it.prefValue, context.getString(it.labelRes), it.mode == currentPhotoMode) }
+        val timerPref = sharedPrefs.getString(PreferenceKeys.TimerPreferenceKey, "0") ?: "0"
+        val timerIndex = timerValues.indexOf(timerPref).coerceAtLeast(0)
+        val gridPref = sharedPrefs.getString(PreferenceKeys.ShowGridPreferenceKey, "preference_grid_none")
+            ?: "preference_grid_none"
+        val gridIndex = gridValues.indexOf(gridPref).coerceAtLeast(0)
         return CameraScreenState(
             ready = cameraReady,
             isVideo = isVideo,
@@ -100,6 +171,13 @@ class CameraScreenBridge(
             popupOpen = activity.popupIsOpen(),
             isPreviewPaused = paused,
             pauseActionsVisible = savingDone,
+            photoModes = photoModes,
+            timerEntries = timerEntries,
+            timerIndex = timerIndex,
+            gridEntries = gridEntries,
+            gridIndex = gridIndex,
+            supportsAutoStabilise = activity.supportsAutoStabilise(),
+            autoStabilise = sharedPrefs.getBoolean(PreferenceKeys.AutoStabilisePreferenceKey, false),
         )
     }
 
@@ -150,6 +228,38 @@ class CameraScreenBridge(
 
     fun updateThumbnailAnimationTarget(windowX: Float, windowY: Float, size: Float) {
         activity.updateModernThumbnailAnimationTarget(windowX, windowY, size)
+    }
+
+    // ----- Compose More sheet actions -----------------------------------------------------
+
+    fun setPhotoMode(prefValue: String) {
+        val def = photoModeDefs.firstOrNull { it.prefValue == prefValue } ?: return
+        activity.setPhotoModeForCompose(def.mode)
+    }
+
+    fun stepTimer(delta: Int) {
+        val prefs = PreferenceManager.getDefaultSharedPreferences(activity)
+        val current = timerValues.indexOf(prefs.getString(PreferenceKeys.TimerPreferenceKey, "0") ?: "0")
+            .coerceAtLeast(0)
+        val next = (current + delta).coerceIn(0, timerValues.lastIndex)
+        prefs.edit().putString(PreferenceKeys.TimerPreferenceKey, timerValues[next]).apply()
+    }
+
+    fun stepGrid(delta: Int) {
+        val prefs = PreferenceManager.getDefaultSharedPreferences(activity)
+        val current = gridValues.indexOf(
+            prefs.getString(PreferenceKeys.ShowGridPreferenceKey, "preference_grid_none")
+                ?: "preference_grid_none",
+        ).coerceAtLeast(0)
+        val next = (current + delta).coerceIn(0, gridValues.lastIndex)
+        prefs.edit().putString(PreferenceKeys.ShowGridPreferenceKey, gridValues[next]).apply()
+        activity.getApplicationInterface().getDrawPreview().updateSettings()
+    }
+
+    fun setAutoStabilise(enabled: Boolean) {
+        val prefs = PreferenceManager.getDefaultSharedPreferences(activity)
+        prefs.edit().putBoolean(PreferenceKeys.AutoStabilisePreferenceKey, enabled).apply()
+        activity.getApplicationInterface().getDrawPreview().updateSettings()
     }
 
     fun selectShutter(ns: Long) {
