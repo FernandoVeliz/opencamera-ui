@@ -6,52 +6,74 @@ import org.junit.Test
 
 class ShutterSpeedOptionsTest {
     @Test
-    fun edge50ProExposesAllCuratedPresetsWithinItsRange() {
+    fun edge50ProExposesFullThirdStopScaleUpToPreviewCap() {
         val options = ShutterSpeedOptions.available(
             minExposureNs = 65_133L,
             maxExposureNs = 252_800_000L,
         )
 
+        assertEquals(33, options.size)
+        assertEquals("1/8000s", options.first().label)
+        assertEquals("1/5s", options.last().label)
         assertEquals(
-            listOf("1/2000s", "1/1000s", "1/500s", "1/250s", "1/125s", "1/60s", "1/30s", "1/15s", "1/8s"),
-            options.map { it.label },
+            listOf("1/125s", "1/100s", "1/80s", "1/60s", "1/50s", "1/40s", "1/30s", "1/25s", "1/20s", "1/15s", "1/13s", "1/10s", "1/8s"),
+            options.subList(18, 31).map { it.label },
         )
+        assertEquals(125_000L, options.first().nanoseconds)
+        assertEquals(200_000_000L, options.last().nanoseconds)
     }
 
     @Test
-    fun previewCapFiltersOutOneEighthSecond() {
+    fun thirdStopGridIsMonotonicAndUnique() {
+        val options = ShutterSpeedOptions.allPresets()
+
+        assertEquals(33, options.size)
+        assertEquals(33, options.map { it.label }.toSet().size)
+        for (index in 1 until options.size) {
+            assertTrue("Shutter times must increase", options[index].nanoseconds > options[index - 1].nanoseconds)
+            // Rounded whole-stop denominators vary around the exact 2^(1/3) = 1.26 ratio.
+            val ratio = options[index].nanoseconds.toDouble() / options[index - 1].nanoseconds
+            assertTrue("Adjacent grid points should be roughly 1/3 stop apart, was $ratio", ratio in 1.15..1.35)
+        }
+    }
+
+    @Test
+    fun previewCapFiltersOutSlowSpeeds() {
         val options = ShutterSpeedOptions.available(
             minExposureNs = 65_133L,
             maxExposureNs = 252_800_000L,
             previewLimitNs = 100_000_000L,
         )
 
-        assertEquals("1/15s", options.last().label)
+        assertEquals("1/10s", options.last().label)
         assertTrue(options.none { it.nanoseconds > 100_000_000L })
     }
 
     @Test
-    fun deviceRangeFiltersUnsupportedPresets() {
+    fun deviceRangeFiltersUnsupportedFastAndSlowPresets() {
         val options = ShutterSpeedOptions.available(
-            minExposureNs = 100_000L,
-            maxExposureNs = 5_000_000L,
+            minExposureNs = 300_000L,
+            maxExposureNs = 2_000_000L,
         )
 
-        // 1/2000 (500 us), 1/1000 (1 ms), 1/500 (2 ms), 1/250 (4 ms) are in [100 us, 5 ms].
-        assertEquals(listOf("1/2000s", "1/1000s", "1/500s", "1/250s"), options.map { it.label })
+        // First available preset is 1/3200 s (312.5 us); last is 1/500 s (2 ms).
+        assertEquals("1/3200s", options.first().label)
+        assertEquals("1/500s", options.last().label)
+        assertTrue(options.all { it.nanoseconds in 300_000L..2_000_000L })
     }
 
     @Test
     fun unusualRangeStillOffersOneClampedValue() {
+        // 360-390 us falls between the standard 1/2500 s (400 us) and 1/3200 s (312.5 us) stops.
         val options = ShutterSpeedOptions.available(
-            minExposureNs = 300_000L,
-            maxExposureNs = 400_000L,
+            minExposureNs = 360_000L,
+            maxExposureNs = 390_000L,
         )
 
         assertEquals(1, options.size)
-        assertEquals(400_000L, options[0].nanoseconds)
-        assertEquals("1/2500s", options[0].label)
-        assertTrue(options[0].nanoseconds in 300_000L..400_000L)
+        assertEquals(390_000L, options[0].nanoseconds)
+        assertEquals("1/2564s", options[0].label)
+        assertTrue(options[0].nanoseconds in 360_000L..390_000L)
     }
 
     @Test
@@ -69,6 +91,8 @@ class ShutterSpeedOptionsTest {
     @Test
     fun labelsCoverPresetsFractionsAndSeconds() {
         assertEquals("1/60s", ShutterSpeedOptions.labelFor(16_666_667L))
+        assertEquals("1/125s", ShutterSpeedOptions.labelFor(8_000_000L))
+        assertEquals("1/5s", ShutterSpeedOptions.labelFor(200_000_000L))
         assertEquals("1/10s", ShutterSpeedOptions.labelFor(100_000_000L))
         assertEquals("2s", ShutterSpeedOptions.labelFor(2_000_000_000L))
     }
@@ -82,10 +106,10 @@ class ShutterSpeedOptionsTest {
 
     @Test
     fun defaultUsesNearestAvailableWhenSixtiethIsMissing() {
-        val options = ShutterSpeedOptions.available(1_000_000L, 10_000_000L) // fastest preset is 1/125 at 8 ms
+        val options = ShutterSpeedOptions.available(1_000_000L, 10_000_000L)
 
-        // The 1/60 preset is unavailable, so the nearest available ratio (1/125) becomes the default.
-        assertEquals("1/125s", ShutterSpeedOptions.defaultOption(options).label)
+        // 1/60 (16.7 ms) is outside the range; closest available is 1/100 s (10 ms).
+        assertEquals("1/100s", ShutterSpeedOptions.defaultOption(options).label)
     }
 
     @Test
@@ -93,7 +117,7 @@ class ShutterSpeedOptionsTest {
         val options = ShutterSpeedOptions.allPresets()
 
         assertEquals("1/125s", ShutterSpeedOptions.nearestOption(options, 8_100_000L).label)
-        assertEquals("1/8s", ShutterSpeedOptions.nearestOption(options, 130_000_000L).label)
+        assertEquals("1/5s", ShutterSpeedOptions.nearestOption(options, 190_000_000L).label)
     }
 
     @Test(expected = IllegalArgumentException::class)
