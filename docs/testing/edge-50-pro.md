@@ -112,6 +112,7 @@ The five `Visible control` passes below belong to the first pill + preset-button
 | Slider UI | Slider ranges and endpoint labels update per lens (main 100-25500 ISO; ultra-wide/tele 100-1600) | In progress (main camera verified; per-lens UI switch not yet rechecked) |
 | Slider UI | Selections persist across activity and app restart | Pass (ISO priority ISO 10000 restored; auto shutter converged at 1/125s Ready after restart) |
 | Slider UI | Sliders remain draggable while Auto so first drag takes manual control | Pass (fixed during validation: sliders stay touchable at 55% opacity in Auto) |
+| Slider UI | Exposure sheet is translucent with no dim scrim/shadow; viewfinder remains visible | Pass (manual screenshot check: viewfinder and underlying controls show through panel; pill hidden while open and restored on dismiss) |
 | Format | JPG only -> one `.jpg` file | Not run |
 | Format | RAW only -> one `.dng` file, no `.jpg` | Not run |
 | Format | JPG + RAW -> paired `.jpg` and `.dng` with matching names | Not run |

@@ -66,8 +66,11 @@ class ShutterPriorityControlView @JvmOverloads constructor(
     private val density = resources.displayMetrics.density
     private val prefs = PreferenceManager.getDefaultSharedPreferences(context.applicationContext)
 
-    private val colorSurface = Color.rgb(18, 22, 28)
-    private val colorRaised = Color.rgb(38, 45, 56)
+    // Translucent surfaces keep the viewfinder visible behind the pill and exposure sheet.
+    // The sheet is ~87% opaque: enough scene shows through to judge exposure, while text stays
+    // readable and underlying camera controls only faintly bleed through.
+    private val colorSurface = Color.argb(223, 18, 22, 28)
+    private val colorRaised = Color.argb(235, 38, 45, 56)
     private val colorTextPrimary = Color.WHITE
     private val colorTextSecondary = Color.rgb(184, 194, 208)
     private val colorAccent = Color.rgb(77, 222, 196)
@@ -143,7 +146,7 @@ class ShutterPriorityControlView @JvmOverloads constructor(
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(8), dp(7), dp(12), dp(7))
             minimumHeight = dp(50)
-            background = roundedBackground(Color.argb(234, 18, 22, 28), 26f, colorStroke)
+            background = roundedBackground(Color.argb(218, 18, 22, 28), 26f, colorStroke)
             elevation = dp(6f).toFloat()
             isClickable = true
             isFocusable = true
@@ -312,6 +315,8 @@ class ShutterPriorityControlView @JvmOverloads constructor(
         refreshOptions(p)
         val dialog = panelDialog ?: return
         if (!dialog.isShowing) dialog.show()
+        // Avoid showing a ghost of the pill through the translucent sheet.
+        pill.visibility = View.INVISIBLE
         updateNow()
     }
 
@@ -900,14 +905,21 @@ class ShutterPriorityControlView @JvmOverloads constructor(
         dialog.setContentView(root)
         dialog.window?.let { window ->
             window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-            window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-            window.attributes = window.attributes.apply { dimAmount = 0.62f }
+            // No dim scrim or shadow backdrop: the viewfinder must remain visible and undimmed
+            // behind the translucent sheet. The sheet provides its own contrast.
+            window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            window.attributes = window.attributes.apply { dimAmount = 0f }
             window.setGravity(Gravity.BOTTOM)
             window.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT)
         }
         dialog.setOnShowListener {
+            dialog.window?.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            dialog.window?.attributes = dialog.window?.attributes?.apply { dimAmount = 0f }
             dialog.window?.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT)
             dialog.window?.setGravity(Gravity.BOTTOM)
+        }
+        dialog.setOnDismissListener {
+            pill.visibility = View.VISIBLE
         }
         panelDialog = dialog
     }
