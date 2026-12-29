@@ -249,6 +249,8 @@ fun ModernCameraScreen(bridge: CameraScreenBridge) {
                     state = current,
                     onPhotoMode = { prefValue -> bridge.setPhotoMode(prefValue) },
                     onStepTimer = { delta -> bridge.stepTimer(delta) },
+                    onStepRepeat = { delta -> bridge.stepRepeat(delta) },
+                    onStepFocus = { delta -> bridge.stepFocus(delta) },
                     onStepGrid = { delta -> bridge.stepGrid(delta) },
                     onToggleAutoStabilise = { bridge.toggleAutoStabilise() },
                     onAllSettings = {
@@ -878,6 +880,8 @@ private fun MoreSheet(
     state: CameraScreenState,
     onPhotoMode: (String) -> Unit,
     onStepTimer: (Int) -> Unit,
+    onStepRepeat: (Int) -> Unit,
+    onStepFocus: (Int) -> Unit,
     onStepGrid: (Int) -> Unit,
     onToggleAutoStabilise: () -> Unit,
     onAllSettings: () -> Unit,
@@ -915,40 +919,46 @@ private fun MoreSheet(
                     letterSpacing = 1.1.sp,
                     modifier = Modifier.padding(top = 18.dp, bottom = 8.dp),
                 )
-                for (row in state.photoModes.chunked(2)) {
+                for ((index, option) in state.photoModes.withIndex()) {
+                    val selected = option.selected
+                    val shortKey = option.prefValue.removePrefix("preference_photo_mode_")
                     Row(
-                        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        for (option in row) {
-                            val selected = option.selected
-                            val shortKey = option.prefValue.removePrefix("preference_photo_mode_")
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(40.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(if (selected) OcAccent else OcRaised)
-                                    .clickable(enabled = !selected, role = Role.RadioButton) { onPhotoMode(option.prefValue) }
-                                    .semantics {
-                                        contentDescription = option.label
-                                        this.selected = selected
-                                    }
-                                    .testTag("photo_mode_$shortKey")
-                                    .padding(horizontal = 8.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    text = option.label,
-                                    color = if (selected) OcOnAccent else OcTextPrimary,
-                                    fontSize = 12.sp,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                                    maxLines = 1,
-                                )
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(40.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (selected) OcAccent else OcRaised)
+                            .clickable(enabled = !selected, role = Role.RadioButton) {
+                                onPhotoMode(option.prefValue)
                             }
-                        }
-                        if (row.size == 1) Spacer(Modifier.weight(1f))
+                            .semantics {
+                                contentDescription = "${option.label}: ${option.description}"
+                                this.selected = selected
+                            }
+                            .testTag("photo_mode_$shortKey")
+                            .padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = option.label,
+                            color = if (selected) OcOnAccent else OcTextPrimary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.width(122.dp),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = option.description,
+                            color = if (selected) OcOnAccent.copy(alpha = 0.86f) else OcTextSecondary,
+                            fontSize = 10.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
                     }
+                    if (index < state.photoModes.lastIndex) Spacer(Modifier.height(6.dp))
                 }
             }
 
@@ -963,6 +973,30 @@ private fun MoreSheet(
                 tag = "timer",
                 modifier = Modifier.padding(top = 8.dp),
             )
+            if (state.focusEntries.isNotEmpty()) {
+                MoreStepperRow(
+                    label = context.getString(R.string.focus_mode),
+                    value = state.focusEntries.getOrNull(state.focusIndex).orEmpty(),
+                    canPrev = state.focusIndex > 0,
+                    canNext = state.focusIndex < state.focusEntries.lastIndex,
+                    onPrev = { onStepFocus(-1) },
+                    onNext = { onStepFocus(1) },
+                    tag = "focus",
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+            }
+            if (!state.isVideo && state.repeatEntries.isNotEmpty()) {
+                MoreStepperRow(
+                    label = context.getString(R.string.preference_burst_mode),
+                    value = state.repeatEntries.getOrNull(state.repeatIndex).orEmpty(),
+                    canPrev = state.repeatIndex > 0,
+                    canNext = state.repeatIndex < state.repeatEntries.lastIndex,
+                    onPrev = { onStepRepeat(-1) },
+                    onNext = { onStepRepeat(1) },
+                    tag = "repeat",
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+            }
             MoreStepperRow(
                 label = context.getString(R.string.grid),
                 value = state.gridEntries.getOrNull(state.gridIndex).orEmpty(),

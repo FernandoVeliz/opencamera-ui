@@ -7,9 +7,11 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -197,41 +199,54 @@ class ModernCameraScreenInstrumentedTest {
         composeRule.onNodeWithTag("modern_more").performClick()
         waitNode("more_sheet")
         composeRule.onNodeWithTag("photo_mode_std").assertExists()
+        composeRule.onNodeWithContentDescription("Standard: Standard single photo").assertExists()
         composeRule.onNodeWithTag("timer_next").assertExists()
         composeRule.onNodeWithTag("grid_next").assertExists()
         composeRule.onNodeWithTag("more_all_settings").assertExists()
         val timerBefore = prefs().getString("preference_timer", "0")
-        composeRule.onNodeWithTag("timer_next").performClick()
+        composeRule.onNodeWithTag("timer_next").performScrollTo().performClick()
         composeRule.waitUntil(8_000) {
             prefs().getString("preference_timer", "0") != timerBefore
         }
         waitEnabled("timer_prev")
-        composeRule.onNodeWithTag("timer_prev").performClick()
+        composeRule.onNodeWithTag("timer_prev").performScrollTo().performClick()
         composeRule.waitUntil(8_000) {
             prefs().getString("preference_timer", "0") == timerBefore
         }
+        if (composeRule.onAllNodesWithTag("repeat_next").fetchSemanticsNodes().isNotEmpty()) {
+            val repeatBefore = prefs().getString("preference_burst_mode", "1")
+            composeRule.onNodeWithTag("repeat_next").performScrollTo().performClick()
+            composeRule.waitUntil(8_000) {
+                prefs().getString("preference_burst_mode", "1") != repeatBefore
+            }
+            waitEnabled("repeat_prev")
+            composeRule.onNodeWithTag("repeat_prev").performScrollTo().performClick()
+            composeRule.waitUntil(8_000) {
+                prefs().getString("preference_burst_mode", "1") == repeatBefore
+            }
+        }
         val gridBefore = prefs().getString("preference_grid", "preference_grid_none")
-        composeRule.onNodeWithTag("grid_next").performClick()
+        composeRule.onNodeWithTag("grid_next").performScrollTo().performClick()
         composeRule.waitUntil(8_000) {
             prefs().getString("preference_grid", "preference_grid_none") != gridBefore
         }
         waitEnabled("grid_prev")
-        composeRule.onNodeWithTag("grid_prev").performClick()
+        composeRule.onNodeWithTag("grid_prev").performScrollTo().performClick()
         composeRule.waitUntil(8_000) {
             prefs().getString("preference_grid", "preference_grid_none") == gridBefore
         }
         if (composeRule.onAllNodesWithTag("more_auto_level").fetchSemanticsNodes().isNotEmpty()) {
             val autoBefore = prefs().getBoolean("preference_auto_stabilise", false)
-            composeRule.onNodeWithTag("more_auto_level").performClick()
+            composeRule.onNodeWithTag("more_auto_level").performScrollTo().performClick()
             composeRule.waitUntil(8_000) {
                 prefs().getBoolean("preference_auto_stabilise", false) != autoBefore
             }
-            composeRule.onNodeWithTag("more_auto_level").performClick()
+            composeRule.onNodeWithTag("more_auto_level").performScrollTo().performClick()
             composeRule.waitUntil(8_000) {
                 prefs().getBoolean("preference_auto_stabilise", false) == autoBefore
             }
         }
-        composeRule.onNodeWithTag("sheet_done").performClick()
+        composeRule.onNodeWithTag("sheet_done").performScrollTo().performClick()
         waitNoNode("more_sheet")
         waitNode("modern_more")
     }
