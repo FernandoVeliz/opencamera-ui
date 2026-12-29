@@ -92,7 +92,7 @@ Detailed shutter-priority design: [exposure-engine.md](exposure-engine.md).
 - `CameraController2` itself did not need a new capture API yet: `setExposureTime()` followed by `setManualISO()` and per-step `setISO()` already produce the required `AE_MODE_OFF` requests. The fork's change is who decides ISO and when.
 - Rear quick-lens support is implemented as `BackLensCatalog`, `QuickLensResolver`, `QuickLensPreferences`, and `MainActivity` methods under `com.example.opencameraui.lens`. See [lens-selection.md](lens-selection.md).
 - The fork defaults to Camera2 via `PreferenceKeys.CameraAPIPreferenceDefault`.
-- The legacy XML UI is still the main camera UI. It now hosts `ShutterPriorityControlView`, a visible Auto / Shutter priority pill and bottom-sheet panel backed by the engine methods above. The Compose layer, format control, and visible quick-lens controls remain to be built.
+- The legacy XML UI is still the main camera UI. It now hosts `ShutterPriorityControlView`, a visible Exposure pill and bottom sheet with independent Auto toggles and one-third-stop sliders for shutter speed and ISO. The backing engine implements all four Auto/manual combinations; the class name is kept from the first shutter-priority-only iteration. The Compose layer, format control, and visible quick-lens controls remain to be built.
 
 ## Upstream merge policy
 

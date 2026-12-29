@@ -1,9 +1,9 @@
 package com.example.opencameraui.ui;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
-import android.content.Context;
 import android.content.SharedPreferences;
 import android.preference.PreferenceManager;
 import android.util.Log;
@@ -12,9 +12,11 @@ import androidx.test.core.app.ActivityScenario;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 
 import com.example.opencameraui.exposure.ExposureLimit;
+import com.example.opencameraui.exposure.IsoOptions;
 
 import net.sourceforge.opencamera.MainActivity;
 import net.sourceforge.opencamera.R;
+import net.sourceforge.opencamera.cameracontroller.CameraController;
 import net.sourceforge.opencamera.preview.Preview;
 
 import org.junit.Test;
@@ -28,6 +30,10 @@ import java.util.function.Function;
 public class ShutterPriorityControlInstrumentedTest {
     private static final String TAG = "SpControlTest";
     private static final long SHUTTER_1_60 = 16_666_667L;
+
+    private interface PreviewPredicate {
+        boolean test(Preview preview);
+    }
 
     private static <T> T onActivity(ActivityScenario<MainActivity> scenario, Function<MainActivity, T> function) {
         AtomicReference<T> result = new AtomicReference<>();
@@ -51,8 +57,19 @@ public class ShutterPriorityControlInstrumentedTest {
         throw new AssertionError("Preview did not start");
     }
 
+    private static boolean waitFor(ActivityScenario<MainActivity> scenario, String label, PreviewPredicate predicate)
+            throws InterruptedException {
+        long deadline = System.currentTimeMillis() + 15_000;
+        while (System.currentTimeMillis() < deadline) {
+            boolean ok = onActivity(scenario, activity -> predicate.test(activity.getPreview()));
+            if (ok) return true;
+            Thread.sleep(120);
+        }
+        throw new AssertionError("Timed out waiting for: " + label);
+    }
+
     @Test
-    public void visibleControlOpensPanelAndSwitchesAutoAndShutterPriority() throws InterruptedException {
+    public void visibleControlSupportsIndependentShutterAndIsoAutomation() throws InterruptedException {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             waitForPreview(scenario);
             SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(
@@ -61,68 +78,98 @@ public class ShutterPriorityControlInstrumentedTest {
             ShutterPriorityControlView control = onActivity(scenario, activity -> activity.findViewById(R.id.shutter_priority_control));
             assertTrue("Exposure control must be present", control != null);
 
-            // Start from Auto so the test does not depend on prior app state.
+            // Start from full Auto.
             onActivity(scenario, activity -> {
                 control.selectAuto();
                 control.dismissExposurePanel();
                 return null;
             });
-            Thread.sleep(400);
-            assertFalse(onActivity(scenario, activity -> activity.getPreview().isShutterPriorityActive()));
-            assertFalse(prefs.getBoolean(ShutterPriorityControlView.KEY_ENABLED, true));
+            Thread.sleep(500);
+            assertTrue(prefs.getBoolean(ShutterPriorityControlView.KEY_AUTO_SHUTTER, false));
+            assertTrue(prefs.getBoolean(ShutterPriorityControlView.KEY_AUTO_ISO, false));
+            assertFalse(onActivity(scenario, activity -> activity.getPreview().isExposureActive()));
 
-            // The pill opens the exposure panel.
+            // The pill opens the exposure sheet.
             onActivity(scenario, activity -> {
                 control.showExposurePanel();
                 return null;
             });
             Thread.sleep(300);
-            assertTrue("Panel should be showing after tapping the pill", onActivity(scenario, activity -> control.isPanelShowing()));
-
-            // Choosing a shutter speed enables shutter priority and persists the choice.
-            boolean accepted = onActivity(scenario, activity -> control.selectShutterSpeed(SHUTTER_1_60));
-            assertTrue("1/60 s should be accepted on a manual-capable camera", accepted);
-            assertTrue(prefs.getBoolean(ShutterPriorityControlView.KEY_ENABLED, false));
-            assertTrue(prefs.getLong(ShutterPriorityControlView.KEY_SHUTTER_NS, -1L) == SHUTTER_1_60);
-
-            long deadline = System.currentTimeMillis() + 15_000;
-            boolean settled = false;
-            while (System.currentTimeMillis() < deadline) {
-                settled = onActivity(scenario, activity -> {
-                    Preview p = activity.getPreview();
-                    return p.isShutterPriorityActive()
-                            && (p.isShutterPriorityConverged() || p.getShutterPriorityLimit() != ExposureLimit.NONE);
-                });
-                if (settled) break;
-                Thread.sleep(120);
-            }
-            assertTrue("Shutter priority should activate and either converge or report a limit", settled);
-            final Preview[] live = new Preview[1];
-            onActivity(scenario, activity -> {
-                live[0] = activity.getPreview();
-                return null;
-            });
-            Log.i(TAG, "Active: shutter=" + live[0].getShutterPriorityShutterTime()
-                    + " iso=" + live[0].getShutterPriorityIso()
-                    + " errorEv=" + live[0].getShutterPriorityErrorEv()
-                    + " converged=" + live[0].isShutterPriorityConverged()
-                    + " limit=" + live[0].getShutterPriorityLimit());
-            assertTrue("Controller and camera must agree on the held shutter",
-                    onActivity(scenario, activity -> activity.getPreview().getShutterPriorityShutterTime()
-                            == activity.getPreview().getCameraController().getExposureTime()));
-            assertTrue("Panel stays open while adjusting and shows live state", onActivity(scenario, activity -> control.isPanelShowing()));
+            assertTrue("Panel should be showing", onActivity(scenario, activity -> control.isPanelShowing()));
             assertTrue("Pill must be visible", onActivity(scenario, activity -> control.getVisibility() == android.view.View.VISIBLE));
 
-            // Switching back to Auto restores native AE and clears the persisted active flag.
+            // Shutter manual + ISO Auto -> shutter priority.
+            assertTrue(onActivity(scenario, activity -> control.selectShutterSpeed(SHUTTER_1_60)));
+            assertFalse(prefs.getBoolean(ShutterPriorityControlView.KEY_AUTO_SHUTTER, true));
+            assertTrue(prefs.getBoolean(ShutterPriorityControlView.KEY_AUTO_ISO, false));
+            waitFor(scenario, "shutter priority active and settled", p ->
+                    p.isShutterPriorityActive()
+                            && (p.isShutterPriorityConverged() || p.getShutterPriorityLimit() != ExposureLimit.NONE));
+            final Preview[] sp = new Preview[1];
+            final CameraController[] controller = new CameraController[1];
             onActivity(scenario, activity -> {
-                control.selectAuto();
+                sp[0] = activity.getPreview();
+                controller[0] = activity.getPreview().getCameraController();
                 return null;
             });
+            Log.i(TAG, "Shutter priority: shutter=" + sp[0].getShutterPriorityShutterTime()
+                    + " iso=" + sp[0].getShutterPriorityIso()
+                    + " errorEv=" + sp[0].getShutterPriorityErrorEv()
+                    + " converged=" + sp[0].isShutterPriorityConverged()
+                    + " limit=" + sp[0].getShutterPriorityLimit());
+            assertEquals("Controller and camera shutter must agree", SHUTTER_1_60, controller[0].getExposureTime());
+            assertTrue("ISO loop must be controlling ISO", controller[0].isManualISO());
+            assertTrue(onActivity(scenario, activity -> control.isPanelShowing()));
+
+            // Also choosing ISO -> full manual (both fixed).
+            final int manualIso = IsoOptions.DEFAULT_ISO;
+            assertTrue(onActivity(scenario, activity -> control.selectIso(manualIso)));
+            assertFalse(prefs.getBoolean(ShutterPriorityControlView.KEY_AUTO_SHUTTER, true));
+            assertFalse(prefs.getBoolean(ShutterPriorityControlView.KEY_AUTO_ISO, true));
             Thread.sleep(500);
-            assertFalse("Auto must stop shutter priority", onActivity(scenario, activity -> activity.getPreview().isShutterPriorityActive()));
-            assertFalse("Auto must stop waiting for a baseline", onActivity(scenario, activity -> activity.getPreview().isShutterPriorityWaitingForBaseline()));
-            assertFalse(prefs.getBoolean(ShutterPriorityControlView.KEY_ENABLED, true));
-            assertFalse("Already-selected camera auto mode must not be in manual ISO", onActivity(scenario, activity -> activity.getPreview().getCameraController().isManualISO()));
+            assertTrue("Full manual must be active", onActivity(scenario, activity -> activity.getPreview().isManualExposureActive()));
+            assertTrue(onActivity(scenario, activity -> !activity.getPreview().isShutterPriorityActive()));
+            assertTrue(onActivity(scenario, activity -> !activity.getPreview().isIsoPriorityActive()));
+            long manualShutterCamera = onActivity(scenario, activity -> activity.getPreview().getCameraController().getExposureTime());
+            int manualIsoCamera = onActivity(scenario, activity -> activity.getPreview().getCameraController().getISO());
+            assertEquals(SHUTTER_1_60, manualShutterCamera);
+            assertEquals(manualIso, manualIsoCamera);
+            Log.i(TAG, "Full manual: shutter=" + SHUTTER_1_60 + " iso=" + manualIso);
+
+            // Shutter back to Auto while ISO stays manual -> ISO priority (fixed ISO, auto shutter).
+            assertTrue(onActivity(scenario, activity -> control.setShutterAuto(true)));
+            assertTrue(prefs.getBoolean(ShutterPriorityControlView.KEY_AUTO_SHUTTER, false));
+            assertFalse(prefs.getBoolean(ShutterPriorityControlView.KEY_AUTO_ISO, true));
+            waitFor(scenario, "ISO priority active and settled", p ->
+                    p.isIsoPriorityActive()
+                            && (p.isIsoPriorityConverged() || p.getIsoPriorityLimit() != ExposureLimit.NONE));
+            final Preview[] isoP = new Preview[1];
+            final CameraController[] isoController = new CameraController[1];
+            onActivity(scenario, activity -> {
+                isoP[0] = activity.getPreview();
+                isoController[0] = activity.getPreview().getCameraController();
+                return null;
+            });
+            Log.i(TAG, "ISO priority: iso=" + isoController[0].getISO()
+                    + " shutter=" + isoP[0].getIsoPriorityShutterTime()
+                    + " errorEv=" + isoP[0].getIsoPriorityErrorEv()
+                    + " converged=" + isoP[0].isIsoPriorityConverged()
+                    + " limit=" + isoP[0].getIsoPriorityLimit());
+            assertEquals("Manual ISO must be held in ISO priority", manualIso, isoController[0].getISO());
+            assertEquals("Camera shutter must match loop shutter", isoP[0].getIsoPriorityShutterTime(), isoController[0].getExposureTime());
+            assertTrue("ISO output must remain fixed while shutter varies", isoController[0].isManualISO());
+            assertTrue("ISO priority shutter must stay on the allowed grid", isoP[0].getIsoPriorityShutterTime() >= 125_000L
+                    && isoP[0].getIsoPriorityShutterTime() <= 200_000_000L);
+
+            // ISO back to Auto while shutter is already Auto -> native Camera2 AE.
+            assertTrue(onActivity(scenario, activity -> control.setIsoAuto(true)));
+            assertTrue(prefs.getBoolean(ShutterPriorityControlView.KEY_AUTO_SHUTTER, false));
+            assertTrue(prefs.getBoolean(ShutterPriorityControlView.KEY_AUTO_ISO, false));
+            Thread.sleep(500);
+            assertFalse(onActivity(scenario, activity -> activity.getPreview().isExposureActive()));
+            assertFalse(onActivity(scenario, activity -> activity.getPreview().isShutterPriorityActive()));
+            assertFalse(onActivity(scenario, activity -> activity.getPreview().isIsoPriorityActive()));
+            assertFalse("Native auto must not remain in manual ISO", onActivity(scenario, activity -> activity.getPreview().getCameraController().isManualISO()));
 
             onActivity(scenario, activity -> {
                 control.dismissExposurePanel();

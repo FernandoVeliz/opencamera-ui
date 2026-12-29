@@ -2,6 +2,7 @@ package com.example.opencameraui.ui
 
 import android.app.Dialog
 import android.content.Context
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
@@ -16,10 +17,12 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.Window
 import android.view.WindowManager
-import android.widget.GridLayout
 import android.widget.LinearLayout
+import android.widget.SeekBar
 import android.widget.TextView
 import com.example.opencameraui.exposure.ExposureLimit
+import com.example.opencameraui.exposure.IsoOption
+import com.example.opencameraui.exposure.IsoOptions
 import com.example.opencameraui.exposure.ShutterSpeedOption
 import com.example.opencameraui.exposure.ShutterSpeedOptions
 import net.sourceforge.opencamera.R
@@ -28,24 +31,33 @@ import net.sourceforge.opencamera.preview.Preview
 /**
  * Visible exposure control for the current (legacy) camera screen.
  *
- * A compact pill shows either Auto exposure or Shutter priority with the live ISO state. Tapping
- * it opens a bottom-sheet panel where the user can switch between Auto and Shutter priority and
- * choose a shutter speed. ISO is always automatic while Shutter priority is selected.
+ * A compact pill summarises the exposure program:
+ *   A - automatic shutter and automatic ISO
+ *   S - manual shutter, automatic ISO (shutter priority)
+ *   I - automatic shutter, manual ISO (ISO priority)
+ *   M - manual shutter and manual ISO
  *
- * This is intentionally self-contained and programmatic so it can sit on top of the legacy UI
- * until the modern camera screen replaces that UI. The persisted keys and Preview APIs are the
- * same ones the modern screen will use.
+ * Tapping the pill opens a bottom sheet with independent Auto toggles and one-third-stop sliders
+ * for shutter speed and ISO. Dragging a slider takes that control out of Auto. Tapping AUTO hands
+ * it back to the camera's control loop.
+ *
+ * This self-contained overlay sits on top of the legacy UI until the modern camera screen
+ * replaces it. It uses the same Preview exposure API the modern screen will use.
  */
 class ShutterPriorityControlView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
 ) : LinearLayout(context, attrs) {
+    private enum class Program { AUTO, SHUTTER_PRIORITY, ISO_PRIORITY, MANUAL }
+
     private data class UiState(
-        val showPriority: Boolean,
-        val waiting: Boolean,
-        val active: Boolean,
-        val converged: Boolean,
-        val shutterNs: Long,
+        val program: Program,
+        val autoShutter: Boolean,
+        val autoIso: Boolean,
+        val shutterValueNs: Long,
+        val isoValue: Int,
+        val badge: String,
+        val title: String,
         val pillStatus: String,
         val panelStatus: String,
         val statusColor: Int,
@@ -55,17 +67,22 @@ class ShutterPriorityControlView @JvmOverloads constructor(
     private val prefs = PreferenceManager.getDefaultSharedPreferences(context.applicationContext)
 
     private val colorSurface = Color.rgb(18, 22, 28)
-    private val colorSurfaceRaised = Color.rgb(38, 45, 56)
+    private val colorRaised = Color.rgb(38, 45, 56)
     private val colorTextPrimary = Color.WHITE
     private val colorTextSecondary = Color.rgb(184, 194, 208)
     private val colorAccent = Color.rgb(77, 222, 196)
     private val colorOnAccent = Color.rgb(4, 36, 31)
     private val colorWarning = Color.rgb(255, 201, 87)
     private val colorStroke = Color.argb(46, 255, 255, 255)
+    private val colorTrack = Color.rgb(58, 66, 80)
 
     private var preview: Preview? = null
     private var handler: Handler? = null
     private var actionMessage: String? = null
+    private var suppressSliderCallbacks = false
+
+    private var shutterOptions: List<ShutterSpeedOption> = ShutterSpeedOptions.allPresets()
+    private var isoOptions: List<IsoOption> = IsoOptions.available(50, 128_000)
 
     private lateinit var pill: LinearLayout
     private lateinit var badge: TextView
@@ -73,11 +90,17 @@ class ShutterPriorityControlView @JvmOverloads constructor(
     private lateinit var subtitle: TextView
 
     private var panelDialog: Dialog? = null
-    private var autoButton: TextView? = null
-    private var priorityButton: TextView? = null
-    private var chipsGrid: GridLayout? = null
+    private var shutterAutoButton: TextView? = null
+    private var isoAutoButton: TextView? = null
+    private var shutterSeekBar: SeekBar? = null
+    private var isoSeekBar: SeekBar? = null
+    private var shutterValueView: TextView? = null
+    private var isoValueView: TextView? = null
+    private var shutterMinLabel: TextView? = null
+    private var shutterMaxLabel: TextView? = null
+    private var isoMinLabel: TextView? = null
+    private var isoMaxLabel: TextView? = null
     private var panelStatus: TextView? = null
-    private var panelOptions: List<ShutterSpeedOption> = emptyList()
 
     private val refreshRunnable = object : Runnable {
         override fun run() {
@@ -87,6 +110,7 @@ class ShutterPriorityControlView @JvmOverloads constructor(
     }
 
     init {
+        migrateLegacyPreferences()
         orientation = VERTICAL
         gravity = Gravity.CENTER
         visibility = View.GONE
@@ -94,10 +118,6 @@ class ShutterPriorityControlView @JvmOverloads constructor(
     }
 
     private fun dp(value: Number): Int = (value.toFloat() * density + 0.5f).toInt()
-
-    private fun sp(value: Number): Float = TypedValue.applyDimension(
-        TypedValue.COMPLEX_UNIT_SP, value.toFloat(), resources.displayMetrics
-    )
 
     private fun roundedBackground(color: Int, radiusDp: Float, strokeColor: Int? = null): GradientDrawable {
         return GradientDrawable().apply {
@@ -171,33 +191,125 @@ class ShutterPriorityControlView @JvmOverloads constructor(
             setTextColor(colorTextSecondary)
         }
         pill.addView(chevron, LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-
         addView(pill, LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
     }
 
-    /** Connect the control to the preview and restore a saved shutter-priority selection. */
+    // ----- Preferences -------------------------------------------------------------------------
+
+    private fun migrateLegacyPreferences() {
+        val editor = prefs.edit()
+        var changed = false
+        if (prefs.contains(LEGACY_KEY_ENABLED) || prefs.contains(LEGACY_KEY_SHUTTER_NS)) {
+            if (!prefs.contains(KEY_AUTO_SHUTTER) && !prefs.contains(KEY_AUTO_ISO)) {
+                val legacyEnabled = prefs.getBoolean(LEGACY_KEY_ENABLED, false)
+                val legacyShutter = prefs.getLong(LEGACY_KEY_SHUTTER_NS, ShutterSpeedOptions.DEFAULT_SHUTTER_NS)
+                editor.putBoolean(KEY_AUTO_SHUTTER, !legacyEnabled)
+                editor.putBoolean(KEY_AUTO_ISO, true)
+                editor.putLong(KEY_SHUTTER_NS, legacyShutter)
+                editor.putInt(KEY_ISO, IsoOptions.DEFAULT_ISO)
+            }
+            editor.remove(LEGACY_KEY_ENABLED).remove(LEGACY_KEY_SHUTTER_NS)
+            changed = true
+        }
+        if (changed) editor.apply()
+    }
+
+    private fun isShutterAutoPref(): Boolean = prefs.getBoolean(KEY_AUTO_SHUTTER, true)
+
+    private fun isIsoAutoPref(): Boolean = prefs.getBoolean(KEY_AUTO_ISO, true)
+
+    private fun savedShutterNsPref(): Long =
+        prefs.getLong(KEY_SHUTTER_NS, ShutterSpeedOptions.DEFAULT_SHUTTER_NS)
+            .takeIf { it > 0L } ?: ShutterSpeedOptions.DEFAULT_SHUTTER_NS
+
+    private fun savedIsoPref(): Int =
+        prefs.getInt(KEY_ISO, IsoOptions.DEFAULT_ISO).takeIf { it > 0 } ?: IsoOptions.DEFAULT_ISO
+
+    /** Connect the control to the preview and restore the saved exposure program. */
     fun attachPreview(preview: Preview) {
         this.preview = preview
-        restorePreference()
+        preview.setExposureControl(
+            isShutterAutoPref(),
+            savedShutterNsPref(),
+            isIsoAutoPref(),
+            savedIsoPref(),
+        )
         if (isAttachedToWindow) startTicking()
         updateNow()
     }
 
-    private fun restorePreference() {
-        if (!prefs.getBoolean(KEY_ENABLED, false)) return
-        val p = preview ?: return
-        val saved = prefs.getLong(KEY_SHUTTER_NS, ShutterSpeedOptions.DEFAULT_SHUTTER_NS)
-        if (saved > 0L) {
-            p.startShutterPriority(saved, 0.0)
+    // ----- Actions -----------------------------------------------------------------------------
+
+    private fun applyExposureSettings(autoShutter: Boolean, shutterNs: Long, autoIso: Boolean, iso: Int): Boolean {
+        val p = preview ?: return false
+        if (!autoShutter && shutterNs <= 0L) return false
+        if (!autoIso && iso <= 0) return false
+        val accepted = p.setExposureControl(autoShutter, shutterNs, autoIso, iso)
+        if (accepted) {
+            actionMessage = null
+            prefs.edit()
+                .putBoolean(KEY_AUTO_SHUTTER, autoShutter)
+                .putLong(KEY_SHUTTER_NS, shutterNs)
+                .putBoolean(KEY_AUTO_ISO, autoIso)
+                .putInt(KEY_ISO, iso)
+                .apply()
+        } else {
+            actionMessage = context.getString(R.string.ocui_exposure_unavailable)
+        }
+        updateNow()
+        return accepted
+    }
+
+    /** Return both controls to automatic exposure. */
+    fun selectAuto(): Boolean =
+        applyExposureSettings(true, savedShutterNsPref(), true, savedIsoPref())
+
+    /** Take manual control of shutter speed (keeping the current ISO Auto/manual state). */
+    fun selectShutterSpeed(shutterSpeedNs: Long): Boolean =
+        applyExposureSettings(false, shutterSpeedNs, isIsoAutoPref(), savedIsoPref())
+
+    /** Take manual control of ISO (keeping the current shutter Auto/manual state). */
+    fun selectIso(iso: Int): Boolean =
+        applyExposureSettings(isShutterAutoPref(), savedShutterNsPref(), false, iso)
+
+    fun setShutterAuto(auto: Boolean): Boolean =
+        applyExposureSettings(auto, savedShutterNsPref(), isIsoAutoPref(), savedIsoPref())
+
+    fun setIsoAuto(auto: Boolean): Boolean =
+        applyExposureSettings(isShutterAutoPref(), savedShutterNsPref(), auto, savedIsoPref())
+
+    /** AUTO button for shutter: turning Auto off seeds the slider from the current automatic value. */
+    private fun toggleShutterAuto() {
+        if (isShutterAutoPref()) {
+            val p = preview ?: return
+            val current = actualAutoShutter(p) ?: savedShutterNsPref()
+            val option = nearestShutter(currentShutterOptions(p), current)
+            applyExposureSettings(false, option.nanoseconds, isIsoAutoPref(), savedIsoPref())
+        } else {
+            applyExposureSettings(true, savedShutterNsPref(), isIsoAutoPref(), savedIsoPref())
         }
     }
 
-    /** Open the exposure panel, if a preview is attached. */
+    /** AUTO button for ISO: turning Auto off seeds the slider from the current automatic ISO. */
+    private fun toggleIsoAuto() {
+        if (isIsoAutoPref()) {
+            val p = preview ?: return
+            val seed = when {
+                p.isShutterPriorityActive() || p.isShutterPriorityWaitingForBaseline() -> p.getShutterPriorityIso()
+                else -> actualAutoIso(p) ?: savedIsoPref()
+            }
+            val option = nearestIso(currentIsoOptions(p), seed)
+            applyExposureSettings(isShutterAutoPref(), savedShutterNsPref(), false, option.value)
+        } else {
+            applyExposureSettings(isShutterAutoPref(), savedShutterNsPref(), true, savedIsoPref())
+        }
+    }
+
+    /** Open the exposure sheet, if a preview is attached. */
     fun showExposurePanel() {
         val p = preview ?: return
-        val options = currentShutterOptions(p)
         ensurePanel()
-        rebuildChips(options)
+        refreshOptions(p)
         val dialog = panelDialog ?: return
         if (!dialog.isShowing) dialog.show()
         updateNow()
@@ -209,154 +321,291 @@ class ShutterPriorityControlView @JvmOverloads constructor(
 
     fun isPanelShowing(): Boolean = panelDialog?.isShowing == true
 
-    /** Switch to shutter priority with [shutterSpeedNs]. Returns whether the camera accepted it. */
-    fun selectShutterSpeed(shutterSpeedNs: Long): Boolean {
-        val p = preview ?: return false
-        if (shutterSpeedNs <= 0L) return false
-        val accepted = p.startShutterPriority(shutterSpeedNs, 0.0)
-        if (accepted) {
-            actionMessage = null
-            prefs.edit()
-                .putBoolean(KEY_ENABLED, true)
-                .putLong(KEY_SHUTTER_NS, shutterSpeedNs)
-                .apply()
-        } else {
-            actionMessage = context.getString(R.string.ocui_exposure_unavailable)
-        }
-        updateNow()
-        return accepted
-    }
-
-    /** Return to native automatic exposure. */
-    fun selectAuto() {
-        actionMessage = null
-        prefs.edit().putBoolean(KEY_ENABLED, false).apply()
-        preview?.stopShutterPriority()
-        updateNow()
-    }
-
-    private fun selectPriorityMode() {
-        val p = preview ?: return
-        if (prefs.getBoolean(KEY_ENABLED, false) || p.isShutterPriorityActive() || p.isShutterPriorityWaitingForBaseline()) return
-        val option = ShutterSpeedOptions.nearestOption(
-            currentShutterOptions(p),
-            prefs.getLong(KEY_SHUTTER_NS, ShutterSpeedOptions.DEFAULT_SHUTTER_NS),
-        )
-        selectShutterSpeed(option.nanoseconds)
-    }
+    // ----- Options and state -------------------------------------------------------------------
 
     private fun currentShutterOptions(p: Preview): List<ShutterSpeedOption> {
-        if (p.getCameraController() != null) {
+        val controller = p.getCameraController()
+        if (controller != null) {
             val min = p.getMinimumExposureTime()
             val max = p.getMaximumExposureTime()
-            if (min > 0L && max >= min) {
-                return ShutterSpeedOptions.available(min, max)
-            }
+            if (min > 0L && max >= min) return ShutterSpeedOptions.available(min, max)
         }
         return ShutterSpeedOptions.allPresets()
     }
 
+    private fun currentIsoOptions(p: Preview): List<IsoOption> {
+        val controller = p.getCameraController()
+        if (controller != null) {
+            val min = p.getMinimumISO()
+            val max = p.getMaximumISO()
+            if (min > 0 && max >= min) return IsoOptions.available(min, max)
+        }
+        return IsoOptions.available(50, 128_000)
+    }
+
+    private fun actualAutoIso(p: Preview): Int? {
+        val controller = p.getCameraController() ?: return null
+        return if (controller.captureResultHasIso()) controller.captureResultIso() else null
+    }
+
+    private fun actualAutoShutter(p: Preview): Long? {
+        val controller = p.getCameraController() ?: return null
+        return if (controller.captureResultHasExposureTime()) controller.captureResultExposureTime() else null
+    }
+
+    private fun nearestShutter(options: List<ShutterSpeedOption>, nanoseconds: Long): ShutterSpeedOption {
+        val safe = if (nanoseconds > 0L) nanoseconds else ShutterSpeedOptions.DEFAULT_SHUTTER_NS
+        return if (options.isEmpty()) ShutterSpeedOption(safe, ShutterSpeedOptions.labelFor(safe))
+        else ShutterSpeedOptions.nearestOption(options, safe)
+    }
+
+    private fun nearestIso(options: List<IsoOption>, iso: Int): IsoOption {
+        val safe = if (iso > 0) iso else IsoOptions.DEFAULT_ISO
+        return if (options.isEmpty()) IsoOption(safe) else IsoOptions.nearestOption(options, safe)
+    }
+
     private fun computeState(p: Preview): UiState {
-        val prefEnabled = prefs.getBoolean(KEY_ENABLED, false)
-        val active = p.isShutterPriorityActive()
-        val waiting = p.isShutterPriorityWaitingForBaseline()
+        val autoShutter = isShutterAutoPref()
+        val autoIso = isIsoAutoPref()
+        val savedShutter = savedShutterNsPref()
+        val savedIso = savedIsoPref()
         val cameraReady = p.getCameraController() != null
-        val savedShutter = prefs.getLong(KEY_SHUTTER_NS, ShutterSpeedOptions.DEFAULT_SHUTTER_NS)
-        val show = active || waiting || prefEnabled
-        val shutterNs = if (active || waiting) {
-            p.getShutterPriorityShutterTime().takeIf { it > 0L } ?: savedShutter
+        val canManual = cameraReady && p.supportsExposureControl()
+        if (actionMessage != null && canManual) actionMessage = null
+
+        val program = when {
+            autoShutter && autoIso -> Program.AUTO
+            !autoShutter && autoIso -> Program.SHUTTER_PRIORITY
+            autoShutter -> Program.ISO_PRIORITY
+            else -> Program.MANUAL
+        }
+        return when (program) {
+            Program.AUTO -> autoState(p, savedShutter, savedIso)
+            Program.SHUTTER_PRIORITY -> shutterPriorityState(p, cameraReady, savedShutter, savedIso)
+            Program.ISO_PRIORITY -> isoPriorityState(p, cameraReady, savedShutter, savedIso)
+            Program.MANUAL -> manualState(p, cameraReady, canManual, savedShutter, savedIso)
+        }
+    }
+
+    private fun autoState(p: Preview, savedShutter: Long, savedIso: Int): UiState {
+        val shutter = actualAutoShutter(p) ?: savedShutter
+        val iso = actualAutoIso(p) ?: savedIso
+        val message = actionMessage
+        return UiState(
+            program = Program.AUTO,
+            autoShutter = true,
+            autoIso = true,
+            shutterValueNs = shutter,
+            isoValue = iso,
+            badge = context.getString(R.string.ocui_exposure_badge_auto),
+            title = context.getString(R.string.ocui_exposure_auto_title),
+            pillStatus = if (message != null) context.getString(R.string.ocui_exposure_unavailable_short)
+            else context.getString(R.string.ocui_exposure_auto_pill_status),
+            panelStatus = message ?: context.getString(R.string.ocui_exposure_auto_panel_status),
+            statusColor = if (message != null) colorWarning else colorTextSecondary,
+        )
+    }
+
+    private fun shutterPriorityState(p: Preview, cameraReady: Boolean, savedShutter: Long, savedIso: Int): UiState {
+        val options = currentShutterOptions(p)
+        val waiting = p.isShutterPriorityWaitingForBaseline()
+        val active = p.isShutterPriorityActive()
+        val rawShutter = if ((active || waiting) && p.getShutterPriorityShutterTime() > 0L) {
+            p.getShutterPriorityShutterTime()
         } else {
             savedShutter
         }
-        val label = ShutterSpeedOptions.labelFor(shutterNs)
-        val iso = p.getShutterPriorityIso()
-        val limit = p.getShutterPriorityLimit()
-        val converged = p.isShutterPriorityConverged()
+        val shutter = nearestShutter(options, rawShutter).nanoseconds
+        val shutterLabel = ShutterSpeedOptions.labelFor(shutter)
+        val liveIso = p.getShutterPriorityIso()
+        val sliderIso = if (liveIso > 0) liveIso else (actualAutoIso(p) ?: savedIso)
 
-        if (actionMessage != null && !show && cameraReady && p.supportsShutterPriority()) {
-            actionMessage = null
-        }
-
-        if (!show) {
-            val message = actionMessage
-            return if (message != null) {
-                UiState(
-                    showPriority = false,
-                    waiting = false,
-                    active = false,
-                    converged = false,
-                    shutterNs = savedShutter,
-                    pillStatus = context.getString(R.string.ocui_exposure_unavailable_short),
-                    panelStatus = message,
-                    statusColor = colorWarning,
-                )
-            } else {
-                UiState(
-                    showPriority = false,
-                    waiting = false,
-                    active = false,
-                    converged = false,
-                    shutterNs = savedShutter,
-                    pillStatus = context.getString(R.string.ocui_exposure_auto_pill_status),
-                    panelStatus = context.getString(R.string.ocui_exposure_auto_panel_status),
-                    statusColor = colorTextSecondary,
-                )
-            }
-        }
+        fun state(pill: String, panel: String, color: Int) = UiState(
+            program = Program.SHUTTER_PRIORITY,
+            autoShutter = false,
+            autoIso = true,
+            shutterValueNs = shutter,
+            isoValue = sliderIso,
+            badge = context.getString(R.string.ocui_exposure_badge_shutter),
+            title = shutterLabel,
+            pillStatus = pill,
+            panelStatus = panel,
+            statusColor = color,
+        )
 
         if (!cameraReady) {
             val starting = context.getString(R.string.ocui_exposure_starting)
-            return UiState(true, false, false, false, shutterNs, starting, starting, colorTextSecondary)
+            return state(starting, starting, colorTextSecondary)
         }
         if (waiting) {
             val metering = context.getString(R.string.ocui_exposure_metering_baseline)
-            return UiState(true, true, false, false, shutterNs, metering, metering, colorTextSecondary)
+            return state(metering, metering, colorTextSecondary)
         }
         if (active) {
             return when {
-                limit == ExposureLimit.TOO_DARK -> UiState(
-                    true, false, true, false, shutterNs,
-                    pillStatus = context.getString(R.string.ocui_exposure_iso_dark, iso),
-                    panelStatus = context.getString(R.string.ocui_exposure_too_dark_panel, iso, label),
-                    statusColor = colorWarning,
+                p.getShutterPriorityLimit() == ExposureLimit.TOO_DARK -> state(
+                    context.getString(R.string.ocui_exposure_iso_dark, liveIso),
+                    context.getString(R.string.ocui_exposure_too_dark_panel, liveIso, shutterLabel),
+                    colorWarning,
                 )
-                limit == ExposureLimit.TOO_BRIGHT -> UiState(
-                    true, false, true, false, shutterNs,
-                    pillStatus = context.getString(R.string.ocui_exposure_iso_bright, iso),
-                    panelStatus = context.getString(R.string.ocui_exposure_too_bright_panel, iso, label),
-                    statusColor = colorWarning,
+                p.getShutterPriorityLimit() == ExposureLimit.TOO_BRIGHT -> state(
+                    context.getString(R.string.ocui_exposure_iso_bright, liveIso),
+                    context.getString(R.string.ocui_exposure_too_bright_panel, liveIso, shutterLabel),
+                    colorWarning,
                 )
-                converged -> UiState(
-                    true, false, true, true, shutterNs,
-                    pillStatus = context.getString(R.string.ocui_exposure_iso_ready, iso),
-                    panelStatus = context.getString(R.string.ocui_exposure_iso_ready_panel, iso),
-                    statusColor = colorAccent,
+                p.isShutterPriorityConverged() -> state(
+                    context.getString(R.string.ocui_exposure_iso_ready, liveIso),
+                    context.getString(R.string.ocui_exposure_iso_ready_panel, liveIso),
+                    colorAccent,
                 )
-                else -> UiState(
-                    true, false, true, false, shutterNs,
-                    pillStatus = context.getString(R.string.ocui_exposure_iso_adjusting, iso),
-                    panelStatus = context.getString(R.string.ocui_exposure_iso_adjusting_panel, iso),
-                    statusColor = colorTextSecondary,
+                else -> state(
+                    context.getString(R.string.ocui_exposure_iso_adjusting, liveIso),
+                    context.getString(R.string.ocui_exposure_iso_adjusting_panel, liveIso),
+                    colorTextSecondary,
                 )
             }
         }
-        // Preference is enabled, but the camera has not (yet) started the loop.
         if (p.isTakingPhotoOrOnTimer()) {
             val holding = context.getString(R.string.ocui_exposure_holding)
-            return UiState(true, false, false, false, shutterNs, holding, holding, colorTextSecondary)
+            return state(holding, holding, colorTextSecondary)
         }
         if (!p.supportsShutterPriority()) {
-            val unavailable = context.getString(R.string.ocui_exposure_unavailable)
-            return UiState(
-                true, false, false, false, shutterNs,
-                pillStatus = context.getString(R.string.ocui_exposure_unavailable_short),
-                panelStatus = unavailable,
-                statusColor = colorWarning,
+            return state(
+                context.getString(R.string.ocui_exposure_unavailable_short),
+                context.getString(R.string.ocui_exposure_unavailable),
+                colorWarning,
             )
         }
         val starting = context.getString(R.string.ocui_exposure_starting)
-        return UiState(true, false, false, false, shutterNs, starting, starting, colorTextSecondary)
+        return state(starting, starting, colorTextSecondary)
     }
+
+    private fun isoPriorityState(p: Preview, cameraReady: Boolean, savedShutter: Long, savedIso: Int): UiState {
+        val shutterOptions = currentShutterOptions(p)
+        val isoOptionsNow = currentIsoOptions(p)
+        val waiting = p.isIsoPriorityWaitingForBaseline()
+        val active = p.isIsoPriorityActive()
+        val iso = nearestIso(isoOptionsNow, savedIso).value
+        val isoLabel = IsoOptions.labelFor(iso)
+        val rawShutter = when {
+            active && p.getIsoPriorityShutterTime() > 0L -> p.getIsoPriorityShutterTime()
+            waiting -> actualAutoShutter(p) ?: savedShutter
+            else -> actualAutoShutter(p) ?: savedShutter
+        }
+        val shutter = nearestShutter(shutterOptions, rawShutter).nanoseconds
+
+        fun state(pill: String, panel: String, color: Int) = UiState(
+            program = Program.ISO_PRIORITY,
+            autoShutter = true,
+            autoIso = false,
+            shutterValueNs = shutter,
+            isoValue = iso,
+            badge = context.getString(R.string.ocui_exposure_badge_iso),
+            title = isoLabel,
+            pillStatus = pill,
+            panelStatus = panel,
+            statusColor = color,
+        )
+
+        if (!cameraReady) {
+            val starting = context.getString(R.string.ocui_exposure_starting_auto_shutter)
+            return state(starting, starting, colorTextSecondary)
+        }
+        if (waiting) {
+            val metering = context.getString(R.string.ocui_exposure_metering_baseline)
+            return state(metering, metering, colorTextSecondary)
+        }
+        if (active) {
+            val shutterLabel = ShutterSpeedOptions.labelFor(p.getIsoPriorityShutterTime())
+            return when {
+                p.getIsoPriorityLimit() == ExposureLimit.TOO_DARK -> state(
+                    context.getString(R.string.ocui_exposure_iso_priority_dark, shutterLabel),
+                    context.getString(R.string.ocui_exposure_iso_priority_dark_panel, iso),
+                    colorWarning,
+                )
+                p.getIsoPriorityLimit() == ExposureLimit.TOO_BRIGHT -> state(
+                    context.getString(R.string.ocui_exposure_iso_priority_bright, shutterLabel),
+                    context.getString(R.string.ocui_exposure_iso_priority_bright_panel, iso),
+                    colorWarning,
+                )
+                p.isIsoPriorityConverged() -> state(
+                    context.getString(R.string.ocui_exposure_iso_priority_ready, shutterLabel),
+                    context.getString(R.string.ocui_exposure_iso_priority_ready_panel, shutterLabel, iso),
+                    colorAccent,
+                )
+                else -> state(
+                    context.getString(R.string.ocui_exposure_iso_priority_adjusting, shutterLabel),
+                    context.getString(R.string.ocui_exposure_iso_priority_adjusting_panel, shutterLabel, iso),
+                    colorTextSecondary,
+                )
+            }
+        }
+        if (p.isTakingPhotoOrOnTimer()) {
+            val holding = context.getString(R.string.ocui_exposure_holding)
+            return state(holding, holding, colorTextSecondary)
+        }
+        if (!p.supportsIsoPriority()) {
+            return state(
+                context.getString(R.string.ocui_exposure_unavailable_short),
+                context.getString(R.string.ocui_exposure_unavailable),
+                colorWarning,
+            )
+        }
+        val starting = context.getString(R.string.ocui_exposure_starting_auto_shutter)
+        return state(starting, starting, colorTextSecondary)
+    }
+
+    private fun manualState(p: Preview, cameraReady: Boolean, canManual: Boolean, savedShutter: Long, savedIso: Int): UiState {
+        val shutter = nearestShutter(currentShutterOptions(p), savedShutter).nanoseconds
+        val iso = nearestIso(currentIsoOptions(p), savedIso).value
+        val shutterLabel = ShutterSpeedOptions.labelFor(shutter)
+        val isoLabel = IsoOptions.labelFor(iso)
+        val active = p.isManualExposureActive()
+        val titleText = context.getString(R.string.ocui_exposure_manual_title, shutterLabel, isoLabel)
+        val badgeText = context.getString(R.string.ocui_exposure_badge_manual)
+
+        fun state(pill: String, panel: String, color: Int) = UiState(
+            program = Program.MANUAL,
+            autoShutter = false,
+            autoIso = false,
+            shutterValueNs = shutter,
+            isoValue = iso,
+            badge = badgeText,
+            title = titleText,
+            pillStatus = pill,
+            panelStatus = panel,
+            statusColor = color,
+        )
+
+        if (!cameraReady) {
+            val applying = context.getString(R.string.ocui_exposure_manual_applying)
+            return state(applying, applying, colorTextSecondary)
+        }
+        // While capturing, supportsExposureControl() is temporarily false even though the already
+        // applied manual exposure remains valid. Check the active state before capability.
+        if (active) {
+            return state(
+                context.getString(R.string.ocui_exposure_manual_status),
+                context.getString(R.string.ocui_exposure_manual_panel_status),
+                colorAccent,
+            )
+        }
+        if (p.isTakingPhotoOrOnTimer()) {
+            val holding = context.getString(R.string.ocui_exposure_holding)
+            return state(holding, holding, colorTextSecondary)
+        }
+        if (!canManual) {
+            return state(
+                context.getString(R.string.ocui_exposure_unavailable_short),
+                context.getString(R.string.ocui_exposure_unavailable),
+                colorWarning,
+            )
+        }
+        val applying = context.getString(R.string.ocui_exposure_manual_applying)
+        return state(applying, applying, colorTextSecondary)
+    }
+
+    // ----- Pill and sheet binding --------------------------------------------------------------
 
     private fun updateNow() {
         val p = preview ?: return
@@ -367,22 +616,17 @@ class ShutterPriorityControlView @JvmOverloads constructor(
         }
         visibility = View.VISIBLE
         val state = computeState(p)
+        val accent = state.program != Program.AUTO
 
-        badge.text = context.getString(
-            if (state.showPriority) R.string.ocui_exposure_badge_priority else R.string.ocui_exposure_badge_auto
-        )
-        badge.background = roundedBackground(if (state.showPriority) colorAccent else colorSurfaceRaised, 17f)
-        badge.setTextColor(if (state.showPriority) colorOnAccent else colorTextPrimary)
-        title.text = if (state.showPriority) {
-            ShutterSpeedOptions.labelFor(state.shutterNs)
-        } else {
-            context.getString(R.string.ocui_exposure_auto_title)
-        }
+        badge.text = state.badge
+        badge.background = roundedBackground(if (accent) colorAccent else colorRaised, 17f)
+        badge.setTextColor(if (accent) colorOnAccent else colorTextPrimary)
+        title.text = state.title
         subtitle.text = state.pillStatus
         subtitle.setTextColor(state.statusColor)
         pill.contentDescription = context.getString(
             R.string.ocui_exposure_open_cd,
-            title.text,
+            state.title,
             state.pillStatus,
         )
 
@@ -390,36 +634,105 @@ class ShutterPriorityControlView @JvmOverloads constructor(
     }
 
     private fun bindPanel(state: UiState) {
-        autoButton?.let { styleModeButton(it, selected = !state.showPriority) }
-        priorityButton?.let { styleModeButton(it, selected = state.showPriority) }
+        styleAutoButton(shutterAutoButton, state.autoShutter)
+        styleAutoButton(isoAutoButton, state.autoIso)
 
-        val grid = chipsGrid ?: return
-        val selected = if (state.showPriority) {
-            panelOptions.takeIf { it.isNotEmpty() }?.let { ShutterSpeedOptions.nearestOption(it, state.shutterNs).nanoseconds }
-        } else {
-            null
+        val shutterIndex = indexOfNearestShutter(state.shutterValueNs)
+        val isoIndex = indexOfNearestIso(state.isoValue)
+
+        suppressSliderCallbacks = true
+        shutterSeekBar?.let { bar ->
+            bar.max = (shutterOptions.size - 1).coerceAtLeast(0)
+            bar.progress = shutterIndex
+            bar.isEnabled = !state.autoShutter
+            bar.alpha = if (state.autoShutter) 0.35f else 1f
         }
-        for (index in 0 until grid.childCount) {
-            val chip = grid.getChildAt(index) as? TextView ?: continue
-            val nanoseconds = chip.tag as? Long ?: continue
-            styleChip(chip, selected == nanoseconds)
+        isoSeekBar?.let { bar ->
+            bar.max = (isoOptions.size - 1).coerceAtLeast(0)
+            bar.progress = isoIndex
+            bar.isEnabled = !state.autoIso
+            bar.alpha = if (state.autoIso) 0.35f else 1f
+        }
+        suppressSliderCallbacks = false
+
+        shutterValueView?.text = if (state.autoShutter) {
+            context.getString(R.string.ocui_exposure_auto_value)
+        } else {
+            shutterOptions.getOrNull(shutterIndex)?.label ?: ShutterSpeedOptions.labelFor(state.shutterValueNs)
+        }
+        isoValueView?.text = if (state.autoIso) {
+            context.getString(R.string.ocui_exposure_auto_value)
+        } else {
+            isoOptions.getOrNull(isoIndex)?.label ?: IsoOptions.labelFor(state.isoValue)
         }
         panelStatus?.text = state.panelStatus
         panelStatus?.setTextColor(state.statusColor)
     }
 
-    private fun styleModeButton(button: TextView, selected: Boolean) {
-        button.background = roundedBackground(if (selected) colorAccent else colorSurfaceRaised, 14f)
-        button.setTextColor(if (selected) colorOnAccent else colorTextPrimary)
-        button.setTypeface(Typeface.DEFAULT, if (selected) Typeface.BOLD else Typeface.NORMAL)
-        button.isSelected = selected
+    private fun styleAutoButton(button: TextView?, auto: Boolean) {
+        button ?: return
+        button.background = roundedBackground(if (auto) colorAccent else colorRaised, 12f)
+        button.setTextColor(if (auto) colorOnAccent else colorTextSecondary)
+        button.setTypeface(Typeface.DEFAULT, if (auto) Typeface.BOLD else Typeface.NORMAL)
+        button.isSelected = auto
     }
 
-    private fun styleChip(chip: TextView, selected: Boolean) {
-        chip.background = roundedBackground(if (selected) colorAccent else colorSurfaceRaised, 13f)
-        chip.setTextColor(if (selected) colorOnAccent else colorTextPrimary)
-        chip.setTypeface(Typeface.DEFAULT, if (selected) Typeface.BOLD else Typeface.NORMAL)
-        chip.isSelected = selected
+    private fun indexOfNearestShutter(nanoseconds: Long): Int {
+        if (shutterOptions.isEmpty()) return 0
+        val nearest = nearestShutter(shutterOptions, nanoseconds)
+        return shutterOptions.indexOfFirst { it.nanoseconds == nearest.nanoseconds }.coerceAtLeast(0)
+    }
+
+    private fun indexOfNearestIso(iso: Int): Int {
+        if (isoOptions.isEmpty()) return 0
+        val nearest = nearestIso(isoOptions, iso)
+        return isoOptions.indexOfFirst { it.value == nearest.value }.coerceAtLeast(0)
+    }
+
+    private fun refreshOptions(p: Preview) {
+        shutterOptions = currentShutterOptions(p)
+        isoOptions = currentIsoOptions(p)
+        suppressSliderCallbacks = true
+        shutterSeekBar?.max = (shutterOptions.size - 1).coerceAtLeast(0)
+        isoSeekBar?.max = (isoOptions.size - 1).coerceAtLeast(0)
+        suppressSliderCallbacks = false
+        shutterMinLabel?.text = shutterOptions.firstOrNull()?.label.orEmpty()
+        shutterMaxLabel?.text = shutterOptions.lastOrNull()?.label.orEmpty()
+        isoMinLabel?.text = isoOptions.firstOrNull()?.label.orEmpty()
+        isoMaxLabel?.text = isoOptions.lastOrNull()?.label.orEmpty()
+    }
+
+    // ----- Sheet construction ------------------------------------------------------------------
+
+    private fun autoButtonView(onClick: () -> Unit): TextView {
+        return TextView(context).apply {
+            text = context.getString(R.string.ocui_exposure_auto_toggle)
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            setPadding(dp(10), 0, dp(10), 0)
+            minWidth = dp(62)
+            minHeight = dp(34)
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { onClick() }
+        }
+    }
+
+    private fun rangeLabel(gravity: Int): TextView {
+        return TextView(context).apply {
+            this.gravity = gravity
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            setTextColor(colorTextSecondary)
+            maxLines = 1
+        }
+    }
+
+    private fun styleSlider(bar: SeekBar) {
+        bar.splitTrack = false
+        bar.progressTintList = ColorStateList.valueOf(colorAccent)
+        bar.thumbTintList = ColorStateList.valueOf(colorAccent)
+        bar.progressBackgroundTintList = ColorStateList.valueOf(colorTrack)
+        bar.minimumHeight = dp(40)
     }
 
     private fun ensurePanel() {
@@ -470,58 +783,99 @@ class ShutterPriorityControlView @JvmOverloads constructor(
             text = context.getString(R.string.ocui_exposure_panel_subtitle)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             setTextColor(colorTextSecondary)
-            setLineSpacing(dp(2).toFloat(), 1f)
         }
         root.addView(description, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             topMargin = dp(4)
         })
 
-        val modeRow = LinearLayout(context).apply {
-            orientation = HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
+        fun buildControlRow(sectionText: String): Triple<LinearLayout, TextView, TextView> {
+            val row = LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            val section = TextView(context).apply {
+                text = sectionText
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+                letterSpacing = 0.1f
+                setTextColor(colorTextSecondary)
+            }
+            val value = TextView(context).apply {
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+                setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+                setTextColor(colorTextPrimary)
+                maxLines = 1
+            }
+            row.addView(section, LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            row.addView(value, LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                marginEnd = dp(10)
+            })
+            return Triple(row, value, section)
         }
-        autoButton = TextView(context).apply {
-            gravity = Gravity.CENTER
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            text = context.getString(R.string.ocui_exposure_mode_auto)
-            isClickable = true
-            isFocusable = true
-            minHeight = dp(44)
-            setOnClickListener { selectAuto() }
-        }
-        priorityButton = TextView(context).apply {
-            gravity = Gravity.CENTER
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            text = context.getString(R.string.ocui_exposure_mode_priority)
-            isClickable = true
-            isFocusable = true
-            minHeight = dp(44)
-            setOnClickListener { selectPriorityMode() }
-        }
-        modeRow.addView(autoButton, LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(4) })
-        modeRow.addView(priorityButton, LayoutParams(0, dp(44), 1f).apply { marginStart = dp(4) })
-        root.addView(modeRow, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+
+        // Shutter speed section
+        shutterAutoButton = autoButtonView { toggleShutterAuto() }
+        val (shutterRow, shutterValue, _) = buildControlRow(context.getString(R.string.ocui_exposure_shutter_section))
+        shutterValueView = shutterValue
+        shutterRow.addView(shutterAutoButton, LayoutParams(dp(64), dp(34)))
+        root.addView(shutterRow, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             topMargin = dp(16)
         })
 
-        val section = TextView(context).apply {
-            text = context.getString(R.string.ocui_exposure_section_shutter)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-            setTypeface(Typeface.DEFAULT, Typeface.BOLD)
-            letterSpacing = 0.1f
-            setTextColor(colorTextSecondary)
+        shutterSeekBar = SeekBar(context).apply {
+            max = (shutterOptions.size - 1).coerceAtLeast(0)
+            styleSlider(this)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    if (!fromUser || suppressSliderCallbacks) return
+                    val option = shutterOptions.getOrNull(progress) ?: return
+                    applyExposureSettings(false, option.nanoseconds, isIsoAutoPref(), savedIsoPref())
+                }
+
+                override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+                override fun onStopTrackingTouch(seekBar: SeekBar?) { updateNow() }
+            })
         }
-        root.addView(section, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            topMargin = dp(18)
-            bottomMargin = dp(8)
+        root.addView(shutterSeekBar, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        val shutterRangeRow = LinearLayout(context).apply { orientation = HORIZONTAL }
+        shutterMinLabel = rangeLabel(Gravity.START)
+        shutterMaxLabel = rangeLabel(Gravity.END)
+        shutterRangeRow.addView(shutterMinLabel, LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        shutterRangeRow.addView(shutterMaxLabel, LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        root.addView(shutterRangeRow, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        // ISO section
+        isoAutoButton = autoButtonView { toggleIsoAuto() }
+        val (isoRow, isoValue, _) = buildControlRow(context.getString(R.string.ocui_exposure_iso_section))
+        isoValueView = isoValue
+        isoRow.addView(isoAutoButton, LayoutParams(dp(64), dp(34)))
+        root.addView(isoRow, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = dp(14)
         })
 
-        chipsGrid = GridLayout(context).apply {
-            columnCount = 4
-            alignmentMode = GridLayout.ALIGN_BOUNDS
-            useDefaultMargins = false
+        isoSeekBar = SeekBar(context).apply {
+            max = (isoOptions.size - 1).coerceAtLeast(0)
+            styleSlider(this)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    if (!fromUser || suppressSliderCallbacks) return
+                    val option = isoOptions.getOrNull(progress) ?: return
+                    applyExposureSettings(isShutterAutoPref(), savedShutterNsPref(), false, option.value)
+                }
+
+                override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+                override fun onStopTrackingTouch(seekBar: SeekBar?) { updateNow() }
+            })
         }
-        root.addView(chipsGrid, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        root.addView(isoSeekBar, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        val isoRangeRow = LinearLayout(context).apply { orientation = HORIZONTAL }
+        isoMinLabel = rangeLabel(Gravity.START)
+        isoMaxLabel = rangeLabel(Gravity.END)
+        isoRangeRow.addView(isoMinLabel, LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        isoRangeRow.addView(isoMaxLabel, LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        root.addView(isoRangeRow, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         panelStatus = TextView(context).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
@@ -537,6 +891,7 @@ class ShutterPriorityControlView @JvmOverloads constructor(
             text = context.getString(R.string.ocui_exposure_panel_note)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             setTextColor(colorTextSecondary)
+            setLineSpacing(dp(2).toFloat(), 1f)
         }
         root.addView(note, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             topMargin = dp(6)
@@ -557,31 +912,7 @@ class ShutterPriorityControlView @JvmOverloads constructor(
         panelDialog = dialog
     }
 
-    private fun rebuildChips(options: List<ShutterSpeedOption>) {
-        panelOptions = options
-        val grid = chipsGrid ?: return
-        grid.removeAllViews()
-        for (option in options) {
-            val chip = TextView(context).apply {
-                text = option.label
-                tag = option.nanoseconds
-                gravity = Gravity.CENTER
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-                maxLines = 1
-                isClickable = true
-                isFocusable = true
-                setOnClickListener { selectShutterSpeed(option.nanoseconds) }
-            }
-            styleChip(chip, false)
-            val params = GridLayout.LayoutParams().apply {
-                width = 0
-                height = dp(42)
-                columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
-                setMargins(dp(4), dp(4), dp(4), dp(4))
-            }
-            grid.addView(chip, params)
-        }
-    }
+    // ----- Lifecycle and polling ---------------------------------------------------------------
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
@@ -619,8 +950,13 @@ class ShutterPriorityControlView @JvmOverloads constructor(
     }
 
     companion object {
-        const val KEY_ENABLED = "preference_shutter_priority_enabled"
-        const val KEY_SHUTTER_NS = "preference_shutter_priority_shutter_ns"
+        const val KEY_AUTO_SHUTTER = "preference_exposure_auto_shutter"
+        const val KEY_AUTO_ISO = "preference_exposure_auto_iso"
+        const val KEY_SHUTTER_NS = "preference_exposure_shutter_ns"
+        const val KEY_ISO = "preference_exposure_iso"
+
+        private const val LEGACY_KEY_ENABLED = "preference_shutter_priority_enabled"
+        private const val LEGACY_KEY_SHUTTER_NS = "preference_shutter_priority_shutter_ns"
         private const val REFRESH_INTERVAL_MS = 150L
     }
 }

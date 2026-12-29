@@ -8,6 +8,9 @@ enum class ExposureMode {
     /** User selects shutter speed; the app's ISO controller chooses ISO. */
     SHUTTER_PRIORITY,
 
-    /** User selects both shutter speed and ISO (upstream manual exposure). */
+    /** User selects ISO; the app's auto-shutter controller chooses shutter speed. */
+    ISO_PRIORITY,
+
+    /** User selects both shutter speed and ISO. */
     MANUAL,
 }
