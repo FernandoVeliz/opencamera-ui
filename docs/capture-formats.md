@@ -57,6 +57,7 @@ Interaction rules:
 - Selecting `RAW` or `JPG+RAW` when the active lens/mode cannot save RAW is rejected with a short message; those segments are dimmed.
 - `JPG ↔ RAW` and `JPG ↔ JPG+RAW` change the Camera2 output targets, so the selector calls `MainActivity.updateForSettings(true, "", true, false)` to reconfigure the preview session without dimming.
 - `RAW ↔ JPG+RAW` only changes save policy; no camera restart is needed and the change is immediate.
+- Reconfiguring the camera without closing it (for example `JPG ↔ RAW` via `updateForSettings()`) while a shutter/ISO priority loop is active is handled by resetting loop state at the end of `Preview.setupCameraParameters()` and re-arming on preview start; see [exposure-engine.md](exposure-engine.md#reconfiguration-while-a-program-is-active).
 - During a format transition, a 1-second guard prevents overlapping reconfigurations and the preview-in-progress/capture-busy states reject or wait safely.
 - The upstream raw preference is applied automatically when switching back to a RAW-capable lens or photo mode.
 
@@ -83,11 +84,13 @@ Manual UI + file checks on the main rear lens:
 
 Automated instrumentation:
 
-- `CaptureFormatControlInstrumentedTest` passed:
+- `CaptureFormatControlInstrumentedTest` passed (2 tests):
   - JPG selected → upstream `preference_raw_no`;
   - JPG → RAW reconfigured the session and persisted `preference_raw_only`;
   - RAW → JPG+RAW persisted `preference_raw_yes` without a pipeline restart;
-  - RAW → JPG+RAW → RAW → JPG returned to `preference_raw_no` with the preview running.
+  - RAW → JPG+RAW → RAW → JPG returned to `preference_raw_no` with the preview running;
+  - `formatSwitchDuringShutterPriorityReappliesLoop`: with a live 1/60 s shutter-priority loop, JPG → RAW → JPG each re-armed the loop on the reconfigured controller (manual ISO, positive ISO, shutter held) and Auto still restored native AE.
+- Format switching under a live loop was also checked manually on the Edge 50 Pro: `RAW` capture `IMG_20261228_220757.dng` and `JPG` capture `IMG_20261228_220812.jpg` both saved while shutter priority stayed at 1/60 s, with no crash. This closed the stale-ISO crash described in [exposure-engine.md](exposure-engine.md#reconfiguration-while-a-program-is-active).
 - Existing device tests still pass after the change:
   - `ShutterPriorityControlInstrumentedTest`
   - `ShutterPriorityInstrumentedTest` (2 tests)
@@ -105,7 +108,6 @@ Screenshot checks:
 - **External DNG editor:** file signature and size were verified, and the DNG is created by Camera2's `DngCreator`, but opening the test DNG in a desktop/mobile raw editor has not been recorded yet.
 - **Non-RAW lens fallback:** all Edge 50 Pro lenses report RAW at the HAL, so the dimmed-RAW fallback was not exercised on-device. `CaptureFormat.effective()` and the `isRawOnly` guard are unit/code covered.
 - **Photo-mode conflicts:** HDR/expo-bracketing/focus-bracketing RAW rules rely on upstream `isRawAllowed`; quick-selector dimming while in those modes has not been manually checked.
-- **Format change during an active exposure loop:** `updateForSettings` pauses and restarts preview; exposure modes are designed to re-arm on preview start, but this combination has not been separately tested on-device.
 - **RAW-only internal JPEG:** the camera still captures a low-quality JPEG internally for thumbnail/pause preview, which is not saved. This is intentional reuse of upstream behavior, not a saved `.jpg` output.
 - **Video mode:** the selector is hidden; video snapshot still saves JPG only.
 - **File format state in legacy Settings:** changing RAW from legacy settings while the quick selector is visible is synchronized through polling; if both are changed while camera is restarting, the selector's one-second guard applies.
