@@ -21,6 +21,7 @@ import com.example.opencameraui.lens.QuickLensResolver;
 import com.example.opencameraui.ui.CaptureFormatControlView;
 import com.example.opencameraui.ui.QuickLensControlView;
 import com.example.opencameraui.ui.ShutterPriorityControlView;
+import com.example.opencameraui.ui.compose.ModernCameraUi;
 
 import java.io.File;
 import java.io.IOException;
@@ -401,6 +402,8 @@ public class MainActivity extends AppCompatActivity implements PreferenceFragmen
         // Fork quick rear-lens row and assignment sheet.
         QuickLensControlView quickLensControl = findViewById(R.id.quick_lens_control);
         quickLensControl.attachPreview(preview);
+        // Fork modern Compose camera screen layered over the preview.
+        ModernCameraUi.attach(this);
 
         if( settings_is_open ) {
             // must be done after creating preview

@@ -169,6 +169,13 @@ class CaptureFormatControlView @JvmOverloads constructor(
         return true
     }
 
+    /** Whether RAW capture is currently allowed on the active lens and photo mode. */
+    fun isRawAvailable(): Boolean {
+        val p = preview ?: return false
+        val activity = mainActivity ?: return false
+        return isRawModeAllowed(activity, p)
+    }
+
     /** The requested format, regardless of whether the current lens/mode can currently save RAW. */
     fun getRequestedFormat(): CaptureFormat = requestedFormat()
 

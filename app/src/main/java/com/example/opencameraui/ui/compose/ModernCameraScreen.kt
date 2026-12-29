@@ -1,0 +1,1227 @@
+package com.example.opencameraui.ui.compose
+
+import android.graphics.Bitmap
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.drag
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.opencameraui.capture.CaptureFormat
+import com.example.opencameraui.lens.QuickLens
+import com.example.opencameraui.ui.ExposureUiSnapshot
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import net.sourceforge.opencamera.R
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+private enum class CameraSheet { NONE, EXPOSURE, LENSES }
+
+/**
+ * Modern Compose camera screen laid over the existing Open Camera preview.
+ *
+ * The legacy controls stay in the hierarchy underneath an opaque cover (so upstream visibility
+ * code keeps working), while this screen provides the camera-facing UI: mode switch, flash,
+ * shutter, gallery, camera switch, quick lenses, capture format and the exposure sheet.
+ * Advanced features remain reachable through More (legacy quick-options popup) and Settings.
+ */
+@Composable
+fun ModernCameraScreen(bridge: CameraScreenBridge) {
+    OpenCamTheme {
+        val context = LocalContext.current
+        var state by remember { mutableStateOf(bridge.readState()) }
+        var sheet by remember { mutableStateOf(CameraSheet.NONE) }
+        var galleryImage by remember { mutableStateOf<ImageBitmap?>(null) }
+        var lastGalleryRef by remember { mutableStateOf<Bitmap?>(null) }
+
+        LaunchedEffect(bridge) {
+            while (isActive) {
+                val source = bridge.activity.gallery_bitmap
+                if (source !== lastGalleryRef) {
+                    lastGalleryRef = source
+                    galleryImage = if (source == null || source.isRecycled) null else try {
+                        source.copy(Bitmap.Config.ARGB_8888, false)?.asImageBitmap()
+                    } catch (e: Exception) {
+                        null
+                    }
+                }
+                state = bridge.readState()
+                delay(110)
+            }
+        }
+
+        // Close a sheet automatically if its controls are no longer valid (front camera, video).
+        if (sheet == CameraSheet.LENSES && state.selectedLensId == null) sheet = CameraSheet.NONE
+        if (sheet == CameraSheet.EXPOSURE && state.exposure == null) sheet = CameraSheet.NONE
+
+        BackHandler(enabled = sheet != CameraSheet.NONE) { sheet = CameraSheet.NONE }
+
+        fun closePopupThen(action: () -> Unit) {
+            if (state.popupOpen) bridge.closePopup()
+            action()
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.statusBars),
+        ) {
+            val current = state
+            // While a sheet is open only the sheet panel is drawn over the undimmed viewfinder;
+            // hiding the pills/shutter prevents them ghosting through the translucent panel.
+            if (sheet == CameraSheet.NONE) {
+                // Top bar ----------------------------------------------------------------
+                ModernTopBar(
+                    state = current,
+                    onFlash = { closePopupThen { bridge.cycleFlash() } },
+                    onPhotoMode = {
+                        if (current.isVideo && !current.isVideoRecording && !current.isBusy) {
+                            closePopupThen { bridge.toggleVideoMode() }
+                        }
+                    },
+                    onVideoMode = {
+                        if (!current.isVideo && !current.isBusy) {
+                            closePopupThen { bridge.toggleVideoMode() }
+                        }
+                    },
+                    onMore = {
+                        sheet = CameraSheet.NONE
+                        bridge.togglePopup()
+                    },
+                    onSettings = {
+                        sheet = CameraSheet.NONE
+                        if (current.popupOpen) bridge.closePopup()
+                        bridge.openSettings()
+                    },
+                    modifier = Modifier.align(Alignment.TopCenter),
+                )
+
+                // Bottom stack -----------------------------------------------------------
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .padding(bottom = 16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    if (current.isVideoRecording) {
+                        RecordingChip()
+                        Spacer(Modifier.height(10.dp))
+                    }
+
+                    if (!current.isVideo && current.selectedLensId != null && current.quickLenses.isNotEmpty()) {
+                        QuickLensPill(
+                            lenses = current.quickLenses,
+                            selectedId = current.selectedLensId,
+                            onSelect = { id -> closePopupThen { bridge.selectLens(id) } },
+                            onEdit = {
+                                if (current.popupOpen) bridge.closePopup()
+                                sheet = CameraSheet.LENSES
+                            },
+                        )
+                        Spacer(Modifier.height(8.dp))
+                    }
+
+                    if (current.formatVisible) {
+                        FormatPill(
+                            requested = current.requestedFormat,
+                            effective = current.effectiveFormat,
+                            rawAvailable = current.rawAvailable,
+                            onSelect = { format -> closePopupThen { bridge.selectFormat(format) } },
+                        )
+                        Spacer(Modifier.height(8.dp))
+                    }
+
+                    val exposure = current.exposure
+                    if (!current.isVideo && exposure != null) {
+                        ExposurePill(
+                            snapshot = exposure,
+                            onClick = {
+                                if (current.popupOpen) bridge.closePopup()
+                                sheet = CameraSheet.EXPOSURE
+                            },
+                        )
+                        Spacer(Modifier.height(14.dp))
+                    } else {
+                        Spacer(Modifier.height(6.dp))
+                    }
+
+                    BottomActionRow(
+                        state = current,
+                        galleryImage = galleryImage,
+                        onGallery = { closePopupThen { bridge.openGallery() } },
+                        onShutter = { closePopupThen { bridge.takePhoto() } },
+                        onSwitchCamera = { closePopupThen { bridge.switchCamera() } },
+                    )
+                }
+            }
+
+            // Sheets -----------------------------------------------------------------
+            when (sheet) {
+                CameraSheet.EXPOSURE -> ExposureSheet(
+                    snapshot = current.exposure ?: ExposureUiSnapshot.UNAVAILABLE,
+                    onDismiss = { sheet = CameraSheet.NONE },
+                    onToggleShutterAuto = { bridge.toggleShutterAuto() },
+                    onToggleIsoAuto = { bridge.toggleIsoAuto() },
+                    onSelectShutter = { ns -> bridge.selectShutter(ns) },
+                    onSelectIso = { iso -> bridge.selectIso(iso) },
+                )
+                CameraSheet.LENSES -> LensSheet(
+                    lenses = current.availableLenses,
+                    includedIds = current.quickLenses.map { it.physicalId }.toSet(),
+                    onToggle = { id, included -> bridge.setLensIncluded(id, included) },
+                    onReset = { bridge.resetLenses() },
+                    onDismiss = { sheet = CameraSheet.NONE },
+                )
+                CameraSheet.NONE -> Unit
+            }
+
+            // Small hint while the camera is not ready and nothing else is shown.
+            if (sheet == CameraSheet.NONE && !current.ready && current.exposure == null) {
+                Text(
+                    text = context.getString(R.string.ocui_modern_camera_starting),
+                    color = OcTextSecondary,
+                    fontSize = 14.sp,
+                    modifier = Modifier.align(Alignment.Center),
+                )
+            }
+        }
+    }
+}
+
+// ----- Top bar ----------------------------------------------------------------------------------
+
+@Composable
+private fun ModernTopBar(
+    state: CameraScreenState,
+    onFlash: () -> Unit,
+    onPhotoMode: () -> Unit,
+    onVideoMode: () -> Unit,
+    onMore: () -> Unit,
+    onSettings: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+    ) {
+        if (state.supportsFlash) {
+            val flashCd = context.getString(R.string.ocui_modern_flash_cd, state.flashLabel)
+            Surface(
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .clip(CircleShape)
+                    .clickable(role = Role.Button, onClick = onFlash)
+                    .semantics { contentDescription = flashCd }
+                    .testTag("modern_flash"),
+                shape = CircleShape,
+                color = OcBarSurface,
+                border = BorderStroke(1.dp, OcStroke),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        painter = painterResource(state.flashIconRes),
+                        contentDescription = null,
+                        tint = OcTextPrimary,
+                        modifier = Modifier.size(17.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = state.flashLabel,
+                        color = OcTextPrimary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+
+        ModeSwitch(
+            isVideo = state.isVideo,
+            enabled = state.ready && !state.isVideoRecording && !state.isBusy,
+            onPhotoMode = onPhotoMode,
+            onVideoMode = onVideoMode,
+            modifier = Modifier.align(Alignment.Center),
+        )
+
+        Row(
+            modifier = Modifier.align(Alignment.CenterEnd),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            RoundIconButton(
+                iconRes = R.drawable.popup,
+                contentDescription = context.getString(R.string.ocui_modern_more_cd),
+                onClick = onMore,
+                modifier = Modifier.testTag("modern_more"),
+            )
+            Spacer(Modifier.width(8.dp))
+            RoundIconButton(
+                iconRes = R.drawable.settings,
+                contentDescription = context.getString(R.string.ocui_modern_settings_cd),
+                onClick = onSettings,
+                modifier = Modifier.testTag("modern_settings"),
+            )
+        }
+    }
+}
+
+@Composable
+private fun RoundIconButton(
+    iconRes: Int,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    sizeDp: Int = 40,
+) {
+    Box(
+        modifier = modifier
+            .size(sizeDp.dp)
+            .clip(CircleShape)
+            .background(OcBarSurface)
+            .border(1.dp, OcStroke, CircleShape)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { this.contentDescription = contentDescription },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            painter = painterResource(iconRes),
+            contentDescription = null,
+            tint = OcTextPrimary,
+            modifier = Modifier.size((sizeDp * 0.5f).dp),
+        )
+    }
+}
+
+@Composable
+private fun ModeSwitch(
+    isVideo: Boolean,
+    enabled: Boolean,
+    onPhotoMode: () -> Unit,
+    onVideoMode: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    Surface(
+        modifier = modifier,
+        shape = CircleShape,
+        color = OcBarSurface,
+        border = BorderStroke(1.dp, OcStroke),
+    ) {
+        Row(
+            modifier = Modifier.padding(3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            ModeSegment(
+                label = context.getString(R.string.ocui_modern_photo),
+                selected = !isVideo,
+                enabled = enabled,
+                contentDescription = context.getString(R.string.ocui_modern_photo_cd),
+                onClick = onPhotoMode,
+                testTag = "mode_photo",
+            )
+            ModeSegment(
+                label = context.getString(R.string.ocui_modern_video),
+                selected = isVideo,
+                enabled = enabled,
+                contentDescription = context.getString(R.string.ocui_modern_video_cd),
+                onClick = onVideoMode,
+                testTag = "mode_video",
+            )
+        }
+    }
+}
+
+@Composable
+private fun ModeSegment(
+    label: String,
+    selected: Boolean,
+    enabled: Boolean,
+    contentDescription: String,
+    onClick: () -> Unit,
+    testTag: String,
+) {
+    Box(
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(if (selected) OcAccent else Color.Transparent)
+            .clickable(
+                enabled = enabled && !selected,
+                role = Role.Tab,
+                onClick = onClick,
+            )
+            .semantics { this.contentDescription = contentDescription }
+            .testTag(testTag)
+            .padding(horizontal = 11.dp, vertical = 7.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            color = if (selected) OcOnAccent else if (enabled) OcTextPrimary else OcTextSecondary,
+            fontSize = 11.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            letterSpacing = 0.6.sp,
+            maxLines = 1,
+        )
+    }
+}
+
+// ----- Bottom controls --------------------------------------------------------------------------
+
+@Composable
+private fun RecordingChip() {
+    val context = LocalContext.current
+    Surface(shape = CircleShape, color = Color(0xF212161C), border = BorderStroke(1.dp, OcStroke)) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(OcRecording),
+            )
+            Spacer(Modifier.width(7.dp))
+            Text(
+                text = context.getString(R.string.ocui_modern_recording),
+                color = OcTextPrimary,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.5.sp,
+            )
+        }
+    }
+}
+
+@Composable
+private fun BottomActionRow(
+    state: CameraScreenState,
+    galleryImage: ImageBitmap?,
+    onGallery: () -> Unit,
+    onShutter: () -> Unit,
+    onSwitchCamera: () -> Unit,
+) {
+    val context = LocalContext.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 22.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+            Box(
+                modifier = Modifier
+                    .size(54.dp)
+                    .clip(CircleShape)
+                    .background(OcBarSurface)
+                    .border(1.dp, OcStroke, CircleShape)
+                    .clickable(role = Role.Button, onClick = onGallery)
+                    .semantics {
+                        contentDescription = context.getString(R.string.ocui_modern_gallery_cd)
+                    }
+                    .testTag("gallery"),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (galleryImage != null) {
+                    Image(
+                        bitmap = galleryImage,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clip(CircleShape),
+                    )
+                } else {
+                    Icon(
+                        painter = painterResource(R.drawable.baseline_photo_library_white_48),
+                        contentDescription = null,
+                        tint = OcTextSecondary,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+            }
+        }
+
+        ShutterButton(state = state, onClick = onShutter)
+
+        Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+            if (state.canSwitchCamera) {
+                RoundIconButton(
+                    iconRes = R.drawable.switch_camera,
+                    contentDescription = context.getString(R.string.ocui_modern_switch_camera_cd),
+                    onClick = onSwitchCamera,
+                    sizeDp = 54,
+                    modifier = Modifier.testTag("switch_camera"),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ShutterButton(
+    state: CameraScreenState,
+    onClick: () -> Unit,
+) {
+    val context = LocalContext.current
+    val recording = state.isVideoRecording
+    val cd = when {
+        recording -> context.getString(R.string.ocui_modern_stop_recording_cd)
+        state.isVideo -> context.getString(R.string.ocui_modern_record_cd)
+        else -> context.getString(R.string.ocui_modern_take_photo_cd)
+    }
+    Box(
+        modifier = Modifier
+            .size(86.dp)
+            .clip(CircleShape)
+            .clickable(enabled = state.ready, role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = cd }
+            .testTag("shutter"),
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val strokeWidth = 3.dp.toPx()
+            val ringRadius = (size.minDimension - strokeWidth) / 2f
+            drawCircle(
+                color = if (recording) OcRecording else OcTextPrimary.copy(alpha = 0.9f),
+                radius = ringRadius,
+                style = Stroke(width = strokeWidth),
+            )
+            if (recording) {
+                val side = 28.dp.toPx()
+                drawRoundRect(
+                    color = OcRecording,
+                    topLeft = Offset(center.x - side / 2f, center.y - side / 2f),
+                    size = Size(side, side),
+                    cornerRadius = CornerRadius(7.dp.toPx(), 7.dp.toPx()),
+                )
+            } else {
+                drawCircle(
+                    color = (if (state.isVideo) OcRecording else OcShutter)
+                        .copy(alpha = if (state.ready) 1f else 0.45f),
+                    radius = 33.dp.toPx(),
+                )
+            }
+        }
+    }
+}
+
+// ----- Pills ------------------------------------------------------------------------------------
+
+@Composable
+private fun QuickLensPill(
+    lenses: List<QuickLens>,
+    selectedId: String?,
+    onSelect: (String) -> Unit,
+    onEdit: () -> Unit,
+) {
+    val context = LocalContext.current
+    Surface(
+        shape = CircleShape,
+        color = OcBarSurface,
+        border = BorderStroke(1.dp, OcStroke),
+        modifier = Modifier.testTag("quick_lens_pill"),
+    ) {
+        Row(
+            modifier = Modifier.padding(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            for (lens in lenses) {
+                val selected = lens.physicalId == selectedId
+                Box(
+                    modifier = Modifier
+                        .height(34.dp)
+                        .clip(RoundedCornerShape(17.dp))
+                        .background(if (selected) OcAccent else Color.Transparent)
+                        .clickable(role = Role.Button) { onSelect(lens.physicalId) }
+                        .semantics {
+                            contentDescription = context.getString(R.string.ocui_lens_select_cd, lens.label)
+                        }
+                        .padding(horizontal = 13.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = lens.label,
+                        color = if (selected) OcOnAccent else OcTextPrimary,
+                        fontSize = 12.sp,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                        maxLines = 1,
+                    )
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .padding(horizontal = 4.dp)
+                    .width(1.dp)
+                    .height(18.dp)
+                    .background(Color.White.copy(alpha = 0.27f)),
+            )
+            Box(
+                modifier = Modifier
+                    .height(34.dp)
+                    .clip(RoundedCornerShape(17.dp))
+                    .clickable(role = Role.Button, onClick = onEdit)
+                    .semantics { contentDescription = context.getString(R.string.ocui_lens_edit) }
+                    .padding(horizontal = 12.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = context.getString(R.string.ocui_lens_edit),
+                    color = OcAccent,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun FormatPill(
+    requested: CaptureFormat,
+    effective: CaptureFormat,
+    rawAvailable: Boolean,
+    onSelect: (CaptureFormat) -> Unit,
+) {
+    val context = LocalContext.current
+    Surface(
+        shape = CircleShape,
+        color = OcBarSurface,
+        border = BorderStroke(1.dp, OcStroke),
+        modifier = Modifier.testTag("format_pill"),
+    ) {
+        Row(
+            modifier = Modifier.padding(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            for (format in CaptureFormat.values()) {
+                val selected = format == effective
+                val enabled = !format.savesRaw || rawAvailable
+                val label = when (format) {
+                    CaptureFormat.JPG -> "JPG"
+                    CaptureFormat.RAW -> "RAW"
+                    CaptureFormat.JPG_RAW -> "JPG+RAW"
+                }
+                val cd = when (format) {
+                    CaptureFormat.JPG -> context.getString(R.string.ocui_format_cd_jpg)
+                    CaptureFormat.RAW -> context.getString(R.string.ocui_format_cd_raw)
+                    CaptureFormat.JPG_RAW -> context.getString(R.string.ocui_format_cd_jpg_raw)
+                }
+                Box(
+                    modifier = Modifier
+                        .height(34.dp)
+                        .clip(RoundedCornerShape(17.dp))
+                        .background(if (selected) OcAccent else Color.Transparent)
+                        .clickable(role = Role.Button) { onSelect(format) }
+                        .semantics { contentDescription = cd }
+                        .alpha(if (enabled) 1f else 0.32f)
+                        .padding(horizontal = 13.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = label,
+                        color = if (selected) OcOnAccent else OcTextPrimary,
+                        fontSize = 12.sp,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExposurePill(
+    snapshot: ExposureUiSnapshot,
+    onClick: () -> Unit,
+) {
+    val context = LocalContext.current
+    Surface(
+        modifier = Modifier
+            .widthIn(min = 190.dp, max = 320.dp)
+            .clip(RoundedCornerShape(26.dp))
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics {
+                contentDescription = context.getString(
+                    R.string.ocui_exposure_open_cd,
+                    snapshot.title,
+                    snapshot.pillStatus,
+                )
+            }
+            .testTag("exposure_pill"),
+        shape = RoundedCornerShape(26.dp),
+        color = Color(0xDA12161C),
+        border = BorderStroke(1.dp, OcStroke),
+    ) {
+        Row(
+            modifier = Modifier.padding(start = 8.dp, top = 7.dp, end = 12.dp, bottom = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(if (snapshot.accent) OcAccent else OcRaised),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = snapshot.badge,
+                    color = if (snapshot.accent) OcOnAccent else OcTextPrimary,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+            Spacer(Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f, fill = false)) {
+                Text(
+                    text = snapshot.title,
+                    color = OcTextPrimary,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = snapshot.pillStatus,
+                    color = Color(snapshot.statusColor),
+                    fontSize = 11.5.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = "▾",
+                color = OcTextSecondary,
+                fontSize = 14.sp,
+            )
+        }
+    }
+}
+
+// ----- Sheets -----------------------------------------------------------------------------------
+
+@Composable
+private fun SheetPanel(
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    // Modal tap-outside layer with no visible scrim or dimming: the viewfinder stays undimmed.
+    Box(modifier = Modifier.fillMaxSize()) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = null,
+                    onClick = onDismiss,
+                ),
+        )
+        Surface(
+            modifier = modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth(),
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            color = OcSheetSurface,
+            content = content,
+        )
+    }
+}
+
+@Composable
+private fun SheetHeader(
+    title: String,
+    onDone: () -> Unit,
+) {
+    val context = LocalContext.current
+    Box(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = title,
+            color = OcTextPrimary,
+            fontSize = 20.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.align(Alignment.CenterStart),
+        )
+        Box(
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .clip(RoundedCornerShape(12.dp))
+                .clickable(role = Role.Button, onClick = onDone)
+                .semantics { contentDescription = context.getString(R.string.ocui_modern_done) }
+                .testTag("sheet_done")
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+        ) {
+            Text(
+                text = context.getString(R.string.ocui_modern_done),
+                color = OcAccent,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SheetHandle() {
+    Box(
+        modifier = Modifier
+            .padding(top = 10.dp, bottom = 12.dp)
+            .size(width = 38.dp, height = 4.dp)
+            .clip(RoundedCornerShape(2.dp))
+            .background(Color.White.copy(alpha = 0.34f)),
+    )
+}
+
+@Composable
+private fun ExposureSheet(
+    snapshot: ExposureUiSnapshot,
+    onDismiss: () -> Unit,
+    onToggleShutterAuto: () -> Unit,
+    onToggleIsoAuto: () -> Unit,
+    onSelectShutter: (Long) -> Unit,
+    onSelectIso: (Int) -> Unit,
+) {
+    val context = LocalContext.current
+    SheetPanel(onDismiss = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(start = 20.dp, end = 20.dp, bottom = 26.dp)
+                .testTag("exposure_sheet"),
+        ) {
+            SheetHandle()
+            SheetHeader(
+                title = context.getString(R.string.ocui_exposure_panel_title),
+                onDone = onDismiss,
+            )
+            Text(
+                text = context.getString(R.string.ocui_modern_exposure_subtitle),
+                color = OcTextSecondary,
+                fontSize = 13.sp,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+
+            if (!snapshot.available) {
+                Text(
+                    text = context.getString(R.string.ocui_modern_camera_starting),
+                    color = OcTextSecondary,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(top = 22.dp),
+                )
+                return@Column
+            }
+
+            // Shutter speed section
+            Spacer(Modifier.height(18.dp))
+            ControlHeader(
+                section = context.getString(R.string.ocui_exposure_shutter_section),
+                value = snapshot.shutterValueLabel,
+                auto = snapshot.autoShutter,
+                onToggleAuto = onToggleShutterAuto,
+                testTag = "shutter_auto",
+            )
+            SteppedSlider(
+                index = snapshot.shutterIndex,
+                count = snapshot.shutterOptions.size,
+                dimmed = snapshot.autoShutter,
+                contentDescription = context.getString(R.string.ocui_exposure_shutter_section),
+                onIndexSelected = { idx ->
+                    snapshot.shutterOptions.getOrNull(idx)?.let { option -> onSelectShutter(option.nanoseconds) }
+                },
+                testTag = "shutter_slider",
+            )
+            RangeLabels(
+                min = snapshot.shutterOptions.firstOrNull()?.label.orEmpty(),
+                max = snapshot.shutterOptions.lastOrNull()?.label.orEmpty(),
+            )
+
+            // ISO section
+            Spacer(Modifier.height(14.dp))
+            ControlHeader(
+                section = context.getString(R.string.ocui_exposure_iso_section),
+                value = snapshot.isoValueLabel,
+                auto = snapshot.autoIso,
+                onToggleAuto = onToggleIsoAuto,
+                testTag = "iso_auto",
+            )
+            SteppedSlider(
+                index = snapshot.isoIndex,
+                count = snapshot.isoOptions.size,
+                dimmed = snapshot.autoIso,
+                contentDescription = context.getString(R.string.ocui_exposure_iso_section),
+                onIndexSelected = { idx ->
+                    snapshot.isoOptions.getOrNull(idx)?.let { option -> onSelectIso(option.value) }
+                },
+                testTag = "iso_slider",
+            )
+            RangeLabels(
+                min = snapshot.isoOptions.firstOrNull()?.label.orEmpty(),
+                max = snapshot.isoOptions.lastOrNull()?.label.orEmpty(),
+            )
+
+            Text(
+                text = snapshot.panelStatus,
+                color = Color(snapshot.statusColor),
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold,
+                lineHeight = 20.sp,
+                modifier = Modifier.padding(top = 16.dp),
+            )
+            Text(
+                text = context.getString(R.string.ocui_modern_exposure_note),
+                color = OcTextSecondary,
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+                modifier = Modifier.padding(top = 6.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun ControlHeader(
+    section: String,
+    value: String,
+    auto: Boolean,
+    onToggleAuto: () -> Unit,
+    testTag: String,
+) {
+    val context = LocalContext.current
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = section,
+            color = OcTextSecondary,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 1.1.sp,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            text = value,
+            color = OcTextPrimary,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            modifier = Modifier.padding(end = 10.dp),
+        )
+        Box(
+            modifier = Modifier
+                .height(34.dp)
+                .widthIn(min = 62.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(if (auto) OcAccent else OcRaised)
+                .clickable(role = Role.Button, onClick = onToggleAuto)
+                .semantics {
+                    contentDescription = "${context.getString(R.string.ocui_exposure_auto_toggle)} $section"
+                }
+                .testTag(testTag)
+                .padding(horizontal = 10.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = context.getString(R.string.ocui_exposure_auto_toggle),
+                color = if (auto) OcOnAccent else OcTextSecondary,
+                fontSize = 11.sp,
+                fontWeight = if (auto) FontWeight.Bold else FontWeight.Normal,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SteppedSlider(
+    index: Int,
+    count: Int,
+    dimmed: Boolean,
+    contentDescription: String,
+    onIndexSelected: (Int) -> Unit,
+    testTag: String,
+) {
+    if (count <= 1) return
+    var thumb by remember { mutableFloatStateOf(index.toFloat()) }
+    var dragging by remember { mutableStateOf(false) }
+    var lastIndex by remember { mutableIntStateOf(index) }
+    val currentOnSelected by rememberUpdatedState(onIndexSelected)
+
+    LaunchedEffect(index) {
+        if (!dragging && lastIndex != index) {
+            thumb = index.toFloat()
+            lastIndex = index
+        }
+    }
+    Canvas(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(42.dp)
+            .alpha(if (dimmed) 0.58f else 1f)
+            .pointerInput(count) {
+                fun selectAt(x: Float) {
+                    val pad = 12.dp.toPx()
+                    val usable = (size.width - 2 * pad).coerceAtLeast(1f)
+                    val fraction = ((x - pad) / usable).coerceIn(0f, 1f)
+                    val idx = (fraction * (count - 1)).roundToInt().coerceIn(0, count - 1)
+                    thumb = idx.toFloat()
+                    if (idx != lastIndex) {
+                        lastIndex = idx
+                        currentOnSelected(idx)
+                    }
+                }
+                awaitEachGesture {
+                    val down = awaitFirstDown()
+                    dragging = true
+                    try {
+                        selectAt(down.position.x)
+                        drag(down.id) { change ->
+                            selectAt(change.position.x)
+                            change.consume()
+                        }
+                    } finally {
+                        dragging = false
+                    }
+                }
+            }
+            .semantics { this.contentDescription = contentDescription }
+            .testTag(testTag),
+    ) {
+        val trackHeight = 6.dp.toPx()
+        val thumbRadius = 9.dp.toPx()
+        val pad = 12.dp.toPx()
+        val usable = (size.width - 2 * pad).coerceAtLeast(1f)
+        val fraction = (thumb / (count - 1)).coerceIn(0f, 1f)
+        val thumbX = pad + fraction * usable
+        val cy = size.height / 2f
+        drawRoundRect(
+            color = OcTrack,
+            topLeft = Offset(pad, cy - trackHeight / 2f),
+            size = Size(usable, trackHeight),
+            cornerRadius = CornerRadius(trackHeight / 2f),
+        )
+        drawRoundRect(
+            color = OcAccent,
+            topLeft = Offset(pad, cy - trackHeight / 2f),
+            size = Size((thumbX - pad).coerceAtLeast(0f), trackHeight),
+            cornerRadius = CornerRadius(trackHeight / 2f),
+        )
+        drawCircle(
+            color = OcAccent,
+            radius = thumbRadius,
+            center = Offset(thumbX, cy),
+        )
+    }
+}
+
+@Composable
+private fun RangeLabels(min: String, max: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(text = min, color = OcTextSecondary, fontSize = 11.sp, maxLines = 1)
+        Text(text = max, color = OcTextSecondary, fontSize = 11.sp, maxLines = 1)
+    }
+}
+
+@Composable
+private fun LensSheet(
+    lenses: List<QuickLens>,
+    includedIds: Set<String>,
+    onToggle: (String, Boolean) -> Unit,
+    onReset: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    val primaryFov = lenses.firstOrNull { it.isPrimary }?.horizontalFovDegrees
+        ?: lenses.firstOrNull()?.horizontalFovDegrees ?: 0.0
+
+    SheetPanel(onDismiss = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(start = 20.dp, end = 20.dp, bottom = 24.dp)
+                .testTag("lens_sheet"),
+        ) {
+            SheetHandle()
+            SheetHeader(
+                title = context.getString(R.string.ocui_lens_sheet_title),
+                onDone = onDismiss,
+            )
+            Text(
+                text = context.getString(R.string.ocui_lens_sheet_subtitle),
+                color = OcTextSecondary,
+                fontSize = 13.sp,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+            Spacer(Modifier.height(14.dp))
+
+            for ((index, lens) in lenses.withIndex()) {
+                val included = lens.physicalId in includedIds
+                val role = lensRole(context, lens, primaryFov)
+                val description = context.getString(
+                    R.string.ocui_lens_role_fov,
+                    role,
+                    lens.horizontalFovDegrees.roundToInt(),
+                )
+                val stateCd = context.getString(
+                    if (included) R.string.ocui_modern_lens_included_cd else R.string.ocui_modern_lens_hidden_cd,
+                    lens.label,
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(if (included) OcRaised else Color(0x64262D38))
+                        .clickable(role = Role.Checkbox) { onToggle(lens.physicalId, !included) }
+                        .semantics { contentDescription = "$description. $stateCd" }
+                        .testTag("lens_row_${lens.physicalId}")
+                        .padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = lens.label,
+                        color = if (included) OcAccent else OcTextPrimary,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        modifier = Modifier.width(52.dp),
+                    )
+                    Text(
+                        text = description,
+                        color = OcTextSecondary,
+                        fontSize = 13.sp,
+                        lineHeight = 17.sp,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(horizontal = 8.dp),
+                    )
+                    Checkbox(
+                        checked = included,
+                        onCheckedChange = null,
+                        colors = CheckboxDefaults.colors(
+                            checkedColor = OcAccent,
+                            checkmarkColor = OcOnAccent,
+                            uncheckedColor = OcTextSecondary,
+                        ),
+                    )
+                }
+                if (index < lenses.lastIndex) Spacer(Modifier.height(6.dp))
+            }
+
+            Spacer(Modifier.height(10.dp))
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable(role = Role.Button, onClick = onReset)
+                    .testTag("lens_reset")
+                    .padding(horizontal = 2.dp, vertical = 8.dp),
+            ) {
+                Text(
+                    text = context.getString(R.string.ocui_modern_reset),
+                    color = OcAccent,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+            Text(
+                text = context.getString(R.string.ocui_lens_sheet_note),
+                color = OcTextSecondary,
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+                modifier = Modifier.padding(top = 2.dp),
+            )
+        }
+    }
+}
+
+private fun lensRole(context: android.content.Context, lens: QuickLens, primaryFov: Double): String {
+    return when {
+        lens.isPrimary || abs(lens.horizontalFovDegrees - primaryFov) <= 2.0 ->
+            context.getString(R.string.ocui_lens_role_primary)
+        lens.horizontalFovDegrees > primaryFov + 5.0 ->
+            context.getString(R.string.ocui_lens_role_ultrawide)
+        lens.horizontalFovDegrees < primaryFov - 5.0 ->
+            context.getString(R.string.ocui_lens_role_telephoto)
+        else -> context.getString(R.string.ocui_lens_role_aux)
+    }
+}

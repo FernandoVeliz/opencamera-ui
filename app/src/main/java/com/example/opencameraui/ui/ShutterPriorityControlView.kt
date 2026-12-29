@@ -28,6 +28,51 @@ import com.example.opencameraui.exposure.ShutterSpeedOptions
 import net.sourceforge.opencamera.R
 import net.sourceforge.opencamera.preview.Preview
 
+/** Immutable exposure state shared with the modern Compose camera screen. */
+data class ExposureUiSnapshot(
+    val available: Boolean,
+    val accent: Boolean,
+    val autoShutter: Boolean,
+    val autoIso: Boolean,
+    val badge: String,
+    val title: String,
+    val pillStatus: String,
+    val panelStatus: String,
+    val statusColor: Int,
+    val shutterValueNs: Long,
+    val isoValue: Int,
+    val shutterOptions: List<ShutterSpeedOption>,
+    val isoOptions: List<IsoOption>,
+    val shutterIndex: Int,
+    val isoIndex: Int,
+    val shutterValueLabel: String,
+    val isoValueLabel: String,
+    val canManual: Boolean,
+) {
+    companion object {
+        val UNAVAILABLE = ExposureUiSnapshot(
+            available = false,
+            accent = false,
+            autoShutter = true,
+            autoIso = true,
+            badge = "A",
+            title = "",
+            pillStatus = "",
+            panelStatus = "",
+            statusColor = 0,
+            shutterValueNs = 0L,
+            isoValue = 0,
+            shutterOptions = emptyList(),
+            isoOptions = emptyList(),
+            shutterIndex = 0,
+            isoIndex = 0,
+            shutterValueLabel = "",
+            isoValueLabel = "",
+            canManual = false,
+        )
+    }
+}
+
 /**
  * Visible exposure control for the current (legacy) camera screen.
  *
@@ -282,7 +327,7 @@ class ShutterPriorityControlView @JvmOverloads constructor(
         applyExposureSettings(isShutterAutoPref(), savedShutterNsPref(), auto, savedIsoPref())
 
     /** AUTO button for shutter: turning Auto off seeds the slider from the current automatic value. */
-    private fun toggleShutterAuto() {
+    fun toggleShutterAuto() {
         if (isShutterAutoPref()) {
             val p = preview ?: return
             val current = actualAutoShutter(p) ?: savedShutterNsPref()
@@ -294,7 +339,7 @@ class ShutterPriorityControlView @JvmOverloads constructor(
     }
 
     /** AUTO button for ISO: turning Auto off seeds the slider from the current automatic ISO. */
-    private fun toggleIsoAuto() {
+    fun toggleIsoAuto() {
         if (isIsoAutoPref()) {
             val p = preview ?: return
             val seed = when {
@@ -367,6 +412,51 @@ class ShutterPriorityControlView @JvmOverloads constructor(
     private fun nearestIso(options: List<IsoOption>, iso: Int): IsoOption {
         val safe = if (iso > 0) iso else IsoOptions.DEFAULT_ISO
         return if (options.isEmpty()) IsoOption(safe) else IsoOptions.nearestOption(options, safe)
+    }
+
+    /** Current options and display state for the modern Compose screen. */
+    fun snapshot(): ExposureUiSnapshot {
+        val p = preview ?: return ExposureUiSnapshot.UNAVAILABLE
+        val state = computeState(p)
+        val shutterOpts = currentShutterOptions(p)
+        val isoOpts = currentIsoOptions(p)
+        val sIndex = shutterIndexOf(shutterOpts, state.shutterValueNs)
+        val iIndex = isoIndexOf(isoOpts, state.isoValue)
+        val autoLabel = context.getString(R.string.ocui_exposure_auto_value)
+        return ExposureUiSnapshot(
+            available = true,
+            accent = state.program != Program.AUTO,
+            autoShutter = state.autoShutter,
+            autoIso = state.autoIso,
+            badge = state.badge,
+            title = state.title,
+            pillStatus = state.pillStatus,
+            panelStatus = state.panelStatus,
+            statusColor = state.statusColor,
+            shutterValueNs = state.shutterValueNs,
+            isoValue = state.isoValue,
+            shutterOptions = shutterOpts,
+            isoOptions = isoOpts,
+            shutterIndex = sIndex,
+            isoIndex = iIndex,
+            shutterValueLabel = if (state.autoShutter) autoLabel
+                else shutterOpts.getOrNull(sIndex)?.label ?: ShutterSpeedOptions.labelFor(state.shutterValueNs),
+            isoValueLabel = if (state.autoIso) autoLabel
+                else isoOpts.getOrNull(iIndex)?.label ?: IsoOptions.labelFor(state.isoValue),
+            canManual = p.getCameraController() != null && p.supportsExposureControl(),
+        )
+    }
+
+    private fun shutterIndexOf(options: List<ShutterSpeedOption>, nanoseconds: Long): Int {
+        if (options.isEmpty()) return 0
+        val nearest = nearestShutter(options, nanoseconds)
+        return options.indexOfFirst { it.nanoseconds == nearest.nanoseconds }.coerceAtLeast(0)
+    }
+
+    private fun isoIndexOf(options: List<IsoOption>, iso: Int): Int {
+        if (options.isEmpty()) return 0
+        val nearest = nearestIso(options, iso)
+        return options.indexOfFirst { it.value == nearest.value }.coerceAtLeast(0)
     }
 
     private fun computeState(p: Preview): UiState {
