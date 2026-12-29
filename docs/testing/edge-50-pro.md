@@ -75,7 +75,7 @@ Physical ID `2` matches the logical camera `0` focal length and aperture, so it 
 
 Status values: `Not run`, `In progress`, `Pass`, `Fail`, `Blocked`.
 
-The five `Visible control` passes below belong to the first pill + preset-button sheet. The four-program slider sheet that replaced it has not been run on-device yet (see the `Slider UI` rows).
+The five `Visible control` passes below belong to the first pill + preset-button sheet. The replacement four-program slider sheet was validated separately in the `Slider UI` rows during the 2026-12-28 reconnect session. During that pass, two UI issues were found and fixed: a `%d`/String format crash in the full-manual title, and Auto-state SeekBars being non-touchable so the first drag could not leave Auto.
 
 | Area | Test | Status |
 | --- | --- | --- |
@@ -102,14 +102,16 @@ The five `Visible control` passes below belong to the first pill + preset-button
 | Visible control | Selecting a preset and switching Auto <-> Shutter priority works from the sheet | Pass (manual UI: 1/125s selected, warning and ready states observed; Auto restored native AE) |
 | Visible control | Selection persists across app restart | Pass (restart restored 1/125s and converged at ISO 6400; 1/60s restart restored at ISO 3200) |
 | Visible control | Range-limit warning shown in sheet | Pass (amber `Too bright at 1/125s — try a faster shutter` observed during a scene brightness change) |
-| Slider UI | Sheet renders two Auto toggles and one-third-stop sliders for shutter and ISO | Blocked — device disconnected before this iteration |
-| Slider UI | Full Auto -> drag shutter slider -> shutter priority activates, converges/warns | Blocked (unit-tested only) |
-| Slider UI | Full Auto -> drag ISO slider -> ISO priority activates with fixed ISO | Blocked (unit-tested only) |
-| Slider UI | Both sliders manual -> full manual applies exact shutter and ISO | Blocked |
-| Slider UI | AUTO toggles restore automatic control and all four program transitions work | Blocked |
-| Slider UI | Old `preference_shutter_priority_*` values migrate into the new four preference keys | Blocked |
-| Slider UI | Slider ranges and endpoint labels update per lens (main 100-25500 ISO; ultra-wide/tele 100-1600) | Blocked |
-| Slider UI | Selections persist across activity and app restart | Blocked |
+| Slider UI | Sheet renders two Auto toggles and one-third-stop sliders for shutter and ISO | Pass (2026-12-28 manual check + instrumented smoke test) |
+| Slider UI | Full Auto -> drag shutter slider -> shutter priority activates and converges | Pass (1/60s selected, ISO auto converged to 5080 Ready; instrumented test ISO 25500, error -0.12 EV) |
+| Slider UI | Full Auto -> drag ISO slider -> ISO priority activates with fixed ISO | Pass (ISO 10000 selected; auto shutter converged at 1/100s Ready) |
+| Slider UI | ISO priority limit state when fixed ISO cannot be met | Pass (ISO 400 in dim scene reached 1/5s and reported `TOO_DARK`, error +0.91 EV) |
+| Slider UI | Both sliders manual -> full manual applies exact shutter and ISO | Pass (camera and preview both ISO 400 at 1/60s; `Manual exposure` status shown) |
+| Slider UI | AUTO toggles restore automatic control and all four program transitions work | Pass (Auto -> shutter priority -> full manual -> ISO priority -> Auto via instrumented test and manual UI) |
+| Slider UI | Old `preference_shutter_priority_*` values migrate into the new four preference keys | Pass (legacy enabled + 1/15s restored as shutter priority at 1/15s; old keys removed) |
+| Slider UI | Slider ranges and endpoint labels update per lens (main 100-25500 ISO; ultra-wide/tele 100-1600) | In progress (main camera verified; per-lens UI switch not yet rechecked) |
+| Slider UI | Selections persist across activity and app restart | Pass (ISO priority ISO 10000 restored; auto shutter converged at 1/125s Ready after restart) |
+| Slider UI | Sliders remain draggable while Auto so first drag takes manual control | Pass (fixed during validation: sliders stay touchable at 55% opacity in Auto) |
 | Format | JPG only -> one `.jpg` file | Not run |
 | Format | RAW only -> one `.dng` file, no `.jpg` | Not run |
 | Format | JPG + RAW -> paired `.jpg` and `.dng` with matching names | Not run |

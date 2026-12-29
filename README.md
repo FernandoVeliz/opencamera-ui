@@ -26,7 +26,7 @@ Early development. The app builds with the placeholder identity and the legacy O
 - [x] On-device quick-lens switching verified for physical lenses 2, 3, and 5 (0.6x, 1x, 3x)
 - [x] Visible Exposure pill and sheet with independent Auto toggles and third-stop slider scales for shutter speed and ISO
 - [x] Engine support for shutter priority (auto ISO), ISO priority (auto shutter), and full manual exposure, with persisted selections
-- [ ] On-device validation of the slider UI, ISO-priority loop, and full-manual path (unit tests and compilation pass; device was disconnected before this change)
+- [x] On-device validation of the slider UI, shutter priority, ISO priority, full manual, Auto toggles, and preference migration on the Edge 50 Pro
 - [ ] JPG / RAW / JPG + RAW capture pipeline
 - [ ] Modern camera screen with visible quick-lens controls and the redesigned exposure sheet
 - [ ] Advanced settings home
