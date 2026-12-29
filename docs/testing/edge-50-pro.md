@@ -55,6 +55,22 @@ CameraManager exposes only IDs `0` and `1` as top-level cameras; the extra stati
 
 Important implication: selecting ultra-wide or telephoto requires switching the logical camera's physical sub-camera (or using a stream configuration that reaches it). Per-lens capability gating cannot assume every rear lens shares camera `0`'s ISO/exposure range.
 
+### Camera API default
+
+Open Camera upstream defaulted to the original Camera1 API on Motorola because its Camera2 default list only covered Google, Samsung, HMD/Nokia, and recent OnePlus devices. The fork changes `CameraAPIPreferenceDefault` to Camera2 so manual exposure, shutter priority, and RAW are available on first install. Instrumentation logs confirm `Camera API version 2` on camera `0` after clearing test app data.
+
+### Rear lens field of view and quick labels
+
+Measured from `CameraCharacteristics` via a device probe:
+
+| Physical ID | Focal length | Aperture | Horizontal FOV | Zoom relative to primary | Quick label |
+| --- | --- | --- | --- | --- | --- |
+| `3` | 2.13 mm | f/2.2 | 95.78° | 0.633x | `0.6x` |
+| `2` | 5.895 mm | f/1.4 | 70.01° | 1.000x | `1x` |
+| `5` | 7.06 mm | f/2.0 | 28.97° | 2.711x | `3x` |
+
+Physical ID `2` matches the logical camera `0` focal length and aperture, so it is the primary lens. `QuickLensResolver` therefore produces the default row `0.6x`, `1x`, `3x`. Lens switching through `MainActivity.selectBackLens()` is implemented; on-device verification is pending the next unlocked test run.
+
 ## Test checklist
 
 Status values: `Not run`, `In progress`, `Pass`, `Fail`, `Blocked`.
@@ -65,13 +81,19 @@ Status values: `Not run`, `In progress`, `Pass`, `Fail`, `Blocked`.
 | Baseline | Preview opens; camera switch cycles all available lenses | Pass (rear `0` <-> front `1`) |
 | Baseline | JPG capture saves and appears in gallery | Not run |
 | Baseline | Existing raw-enabled capture saves JPG + DNG | Not run |
-| Exposure | Auto shutter + auto ISO still works after refactor | Not run |
+| Exposure | Auto shutter + auto ISO still works after refactor | Pass (instrumentation baseline; native AE captured) |
 | Exposure | Manual shutter + manual ISO matches selected values | Not run |
+| Exposure | Shutter priority: baseline converges near native AE | Pass (2026-12-28, 90-100 ms shutter, seed max ISO) |
+| Exposure | Shutter priority: -1.5 EV lowers ISO and returning to 0 EV restores it | Pass (instrumented test, ~2 s each direction in dim ~10 fps scene) |
 | Exposure | Shutter priority holds shutter across 20 captures | Not run |
-| Exposure | Shutter priority converges in bright, indoor, and dark scenes | Not run |
-| Exposure | ISO min/max warnings appear at limits | Not run |
+| Exposure | Shutter priority converges in bright, indoor, and dark scenes | In progress (dim scene pass; bright scene pending) |
+| Exposure | Still capture freezes ISO and resumes loop | In progress (test written, device locked) |
+| Exposure | ISO min/max warnings appear at limits | In progress (observed TOO_DARK while tuning; dedicated limit test pending) |
 | Exposure | Lens switch updates ranges and re-seeds ISO | Not run |
-| Exposure | Unsupported camera disables manual modes cleanly | Not run |
+| Exposure | Unsupported camera disables manual modes cleanly | Not run (front camera as manual/RAW-capable fallback, logical-only edge case untested) |
+| Lens | Default quick labels are 0.6x, 1x, 3x from physical IDs 3, 2, 5 | Pass (unit + device characteristics probe) |
+| Lens | Assignment subset/order/empty/reset works | In progress (unit tests pass; on-device test pending) |
+| Lens | Selecting 0.6x, 1x, 3x opens physical cameras 3, 2, 5 | Blocked by device lock screen on last run |
 | Format | JPG only -> one `.jpg` file | Not run |
 | Format | RAW only -> one `.dng` file, no `.jpg` | Not run |
 | Format | JPG + RAW -> paired `.jpg` and `.dng` with matching names | Not run |

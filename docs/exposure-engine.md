@@ -26,7 +26,7 @@ For `SHUTTER_PRIORITY` preview and still requests:
 ```text
 CONTROL_AE_MODE          = OFF
 SENSOR_EXPOSURE_TIME     = fixed shutter in nanoseconds, clamped to device range
-SENSOR_SENSITIVITY       = ISO selected by IosController, clamped/quantised
+SENSOR_SENSITIVITY       = ISO selected by the shutter-priority controller, clamped/quantised
 SENSOR_FRAME_DURATION    = existing upstream handling, if configured
 FLASH_MODE               = OFF (torch fill is a separate optional case)
 ```
@@ -38,33 +38,49 @@ Still captures use the `TEMPLATE_MANUAL` request template, matching upstream man
 ### Metering source
 
 - Reuse the existing low-resolution preview bitmap path (`Preview.RefreshPreviewBitmapTask`) that already samples the preview for histograms, zebra stripes, and focus peaking.
-- Request a small bitmap (for example 64x48) at roughly 10-15 Hz while shutter priority is active. Sampling rate can drop when the fixed shutter is longer than the frame interval.
-- Compute relative luminance from sRGB values and a centre-weighted average, with optional tap-to-meter weighting later.
-- Do not add a YUV `ImageReader` stream just for metering: that would consume a stream slot and can break supported combinations when RAW and JPEG are also requested.
-- Ignore samples while the capture is in progress, the preview is restarting, or the camera is switching lenses.
+- A dedicated 64x48 ARGB bitmap is sampled at roughly 15 Hz while shutter priority is armed or active. Sampling rate naturally drops when the fixed shutter is longer than the frame interval.
+- `PreviewLumaMeter` converts sRGB channels to linear light with the sRGB transfer function, applies Rec.709 luminance weights, and computes a centre-weighted average. It also reports centre luma and highlight/shadow coverage for future metering features.
+- No YUV `ImageReader` stream is added for metering: that would consume a stream slot and can break supported combinations when RAW and JPEG are also requested.
+- Samples are ignored while the capture is frozen, the preview is restarting, or the camera is closing.
+
+### Target calibration from native AE
+
+Using a fixed 18% linear target does not match every device's preview processing, and it can spuriously report under-exposure in dim scenes where native AE itself has already reached maximum ISO. The implemented loop instead calibrates its target from the device's own auto exposure:
+
+1. On entering shutter priority, or after reopening the preview, the camera stays in native AE and the loop collects a 300 ms baseline window (at least 3 luma samples).
+2. The mean linear luma of that window becomes `baseline_luma`. The control target is `target = clamp(baseline_luma * 2^ev, 1e-4, 1.0)`.
+3. The last capture result's ISO seeds the loop. For the Edge 50 Pro this is the native AE ISO; other devices use the same capture-result path.
+4. The shutter is clamped to the device's exposure-time range, then written followed by a switch to manual ISO, which applies shutter, seed ISO and `AE_MODE_OFF` together.
+5. Changing EV or shutter while already active keeps the calibrated baseline; only the target and/or fixed shutter changes. A lens switch or preview reopen captures a fresh baseline.
+
+This makes entering shutter priority at the shutter speed native AE was already using converge to the same ISO as native AE. Increasing EV or choosing a faster shutter then asks for ISO beyond that baseline, with range warnings only when the request truly cannot be met.
 
 ### Adjustment
 
 The controller works in the log/EV domain so equal brightness ratios produce equal ISO changes.
 
-1. Convert the EV setting into a target luminance: `target = base_target * 2^ev`.
-2. Compute error in stops: `error = log2(target / measured)`.
-3. Ignore errors inside a deadband (initial value around 0.08 EV) to prevent ISO flicker.
-4. Apply a damped correction, limited per update (initial values around gain 0.6 and a maximum of 1 EV per update), then convert to `nextIso = roundToSensitivityStep(currentIso * 2^correction)`.
-5. Clamp to `SENSOR_INFO_SENSITIVITY_RANGE` and update at most every second or third sample to avoid oscillating against the sensor pipeline.
-6. Quantise to a 1/3 EV-like step or a simple integer step that is stable for the sensor; tuning constants are device-verifiable and belong in a pure Kotlin/Java class with unit tests.
+1. Use the calibrated target above and compute error in stops: `error = log2(target / measured)`.
+2. Ignore errors at or below a 0.10 EV deadband to prevent ISO chatter.
+3. Apply a damped correction: gain 0.7, capped at ±1.25 EV per update.
+4. Quantise the resulting ISO to a 1/3-stop grid anchored at the device minimum, then clamp to the device ISO range.
+5. Require at least 2 luma samples between controller decisions, and **wait after every applied ISO change before sampling again**. The implemented cooldown is `min(1000 ms, 500 ms + 4 × shutter_ms)`.
+6. Clear the converged flag when ISO changes; it only becomes true again when a fresh post-change sample is within ±0.25 EV of target.
+
+The cooldown is essential on real hardware. On the Edge 50 Pro at a 90-100 ms preview exposure, luma took roughly 600-900 ms to reflect an ISO request. An earlier version that allowed an update every two samples (~130 ms) stacked corrections on stale frames and diverged. With the cooldown, the same scene converges and remains stable.
 
 The controller operates only on ISO. It must never change the user's shutter speed.
 
 ### Convergence and capture
 
-- Display both the selected shutter and the ISO currently applied; a small settling state can be shown while the loop converges.
+- Display both the selected shutter and the ISO currently applied; show a settling indicator until `isShutterPriorityConverged()` is true after a real post-change sample.
 - When the user presses the shutter, freeze the last selected ISO, stop applying new loop updates, and build the still request with the fixed shutter and frozen ISO.
 - For timer captures, allow the loop to keep running until the final capture moment, then freeze.
 - After capture callbacks finish, resume the loop unless the mode changed.
 - If focus or capture triggers temporarily change the repeating request, the loop must not write ISO into an unrelated request.
 
-### Long exposures and preview limits
+### Long exposures and preview limits (follow-up)
+
+On the Edge 50 Pro the maximum manual exposure is about 250 ms, below Open Camera's 1/5 s preview cap, so this case does not arise there. It remains a requirement for devices with longer supported exposures.
 
 Upstream caps preview exposure at 1/5 s to keep the on-screen preview responsive, while stills use the requested exposure time. In shutter-priority mode the required ISO therefore depends on which exposure is being metered.
 
@@ -90,10 +106,11 @@ No automatic shutter change is allowed in `SHUTTER_PRIORITY`.
 
 ## Mode transitions
 
-- `AUTO -> SHUTTER_PRIORITY`: seed ISO from the last capture result / current preview ISO, then begin loop updates. Avoid starting from a stale manual value.
-- `MANUAL -> SHUTTER_PRIORITY`: keep the shutter; replace the manual ISO with the loop-controlled value.
-- `SHUTTER_PRIORITY -> AUTO`: stop loop updates and send the normal native AE request.
-- Lens switch or session recreation: reset convergence state, re-read ranges for the new camera, and reset invalid selections to supported values.
+- `AUTO -> SHUTTER_PRIORITY`: keep native AE running briefly to capture the 300 ms baseline, then switch to the fixed shutter and seed ISO from the capture result.
+- `MANUAL -> SHUTTER_PRIORITY`: the baseline is captured under the current manual exposure rather than native AE, so switching from manual exposure should explicitly exit manual mode first. The UI will use `AUTO` as the source state for arming; this edge case remains to be tightened when the modern controls replace legacy manual exposure.
+- `SHUTTER_PRIORITY -> AUTO`: stop metering, clear loop state and call `setManualISO(false, 0)` to restore native AE.
+- Lens switch, returning from settings, or video -> photo: the stored shutter selection stays requested; preview start re-arms baseline capture against the new camera and re-applies only if that camera supports manual shutter/ISO.
+- The fork defaults to the Camera2 API (`CameraAPIPreferenceDefault = preference_camera_api_camera2`); Camera1 is only used where Camera2 is unavailable, since none of these controls exist in Camera1.
 
 ## Capability and fallback rules
 
@@ -112,20 +129,22 @@ Otherwise the mode is disabled with an explanation. Full manual mode follows the
 
 ## Verification
 
-Unit tests (synthetic luma sequences, no device required):
+Unit tests (42 tests currently passing in the fork's `com.example.opencameraui.*` packages):
 
-- convergence from dark to bright and bright to dark without overshoot beyond tolerance;
-- no ISO changes inside the deadband;
-- monotonic response to EV target changes;
-- clamping at minimum/maximum ISO and range-warning emission;
-- long-exposure preview/still ISO conversion;
-- no updates while frozen for capture.
+- controller convergence from dark to bright and bright to dark, deadband, rate limiting, quantization, EV, explicit calibrated targets, clamping, warnings, and invalid inputs;
+- luma metering conversion from ARGB sRGB pixels including centre weighting, highlight/shadow coverage, alpha handling, and validation;
+- quick-lens labels, default ordering, assigned subsets/order, duplicate/unknown IDs, empty assignment, stale assignment fallback, and primary fallback.
 
-On-device acceptance (Motorola Edge 50 Pro first):
+On-device status (Motorola Edge 50 Pro):
 
-- For a fixed shutter, EXIF `ExposureTime` matches the selection across 20 consecutive captures in all light levels.
-- Steady scene converges to the target within the tuning target (initial target: under 0.5 s where the shutter/frame rate permits, within ±0.25 EV).
-- No sustained ISO oscillation in a steady scene after convergence.
-- No exposure jump when switching lenses, starting video, or returning from settings.
-- Capture does not change shutter or use a stale ISO.
-- Saturation warnings appear correctly at both ISO limits.
+- **Passed:** baseline capture from native AE at shutter 90-100 ms, seed ISO 25500, converged in ~0.5 s with error within 0.04 EV (trace run).
+- **Passed:** a -1.5 EV change lowered ISO 25500 → 12800 → 10159 with two cooldown-separated updates, converging in ~2.0 s at ~10 fps preview; returning to 0 EV raised ISO back to 25500 in ~2.0 s; stable error < 0.13 EV and no oscillation (trace run).
+- **Passed:** automated `ShutterPriorityInstrumentedTest` (baseline, -1.5 EV, return to 0 EV) against real Camera2.
+- **Pending:** still-capture freeze/resume instrumentation test (code present; last run blocked by a locked device screen), 20-capture EXIF audit, lens-switch persistence, and limits under deliberate bright/dark scenes.
+
+Follow-up tuning after those tests:
+
+- Evaluate whether the cooldown can be shortened in bright 30 fps scenes without losing stability.
+- Verify EXIF `ExposureTime` and `PhotographicSensitivity` in saved JPEGs.
+- Add brightness-target offset only if real-world tests show the native-AE baseline is consistently too dark/bright for user expectations.
+- Implement long-exposure preview/still ISO conversion for cameras with >1/5 s support.
