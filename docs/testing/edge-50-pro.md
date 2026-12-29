@@ -41,15 +41,19 @@ AE modes reported:
 
 ## Framework mapping and app launch
 
-Status: **pending device unlock**.
+The debug APK (`com.example.opencameraui`) installs and runs alongside the separately installed `net.sourceforge.opencamera` app. After the device was unlocked, the baseline app was launched and exercised through its own UI while observing CameraService.
 
-The debug APK (`com.example.opencameraui`) installed successfully on the phone. At the time of testing, the phone was on its secure lock screen, so no camera client could open and the framework camera-ID/lens mapping could not yet be recorded. No preview or capture tests have been run.
+| Camera2 ID | Lens role | HAL evidence | Notes |
+| --- | --- | --- | --- |
+| `0` | Rear main (logical multi-camera) | Logical characteristics: 5.895 mm, f/1.4, ISO 100-25500, exposure 65,133-249,859,080 ns, 8192x6144 RAW; `physicalIds = ["3", "2", "5"]` | Default rear camera. Resource cost 100; conflicts with devices 2, 3, 5. |
+| `0` -> physical `2` | Rear main sensor | `vendor_qti/2`: 5.895 mm, f/1.4, ISO 100-25500, max RAW 8192x6144 | Same main lens parameters as the logical camera. |
+| `0` -> physical `3` | Rear ultra-wide | `vendor_qti/3`: 2.13 mm, f/2.2, ISO 100-1600, max RAW 4208x3120 | Accessible only through the logical camera's physical streams/sub-cameras. |
+| `0` -> physical `5` | Rear telephoto | `vendor_qti/5`: 7.06 mm, f/2.0, ISO 100-1600, max RAW 3648x2736 | Accessible only through the logical camera's physical streams/sub-cameras. |
+| `1` | Front | `vendor_qti/1`: 3.23 mm, f/1.9, ISO 100-6400, exposure 15,086-249,997,120 ns, 4080x3060 RAW, no flash | Resource cost 33. |
 
-Next steps once unlocked:
+CameraManager exposes only IDs `0` and `1` as top-level cameras; the extra static HAL entries (`vendor_qti/4`, etc.) are not separate top-level IDs seen by the baseline app. Open Camera's default rear preview opened camera `0` at a 1440x1080 preview / 4096x3072 JPEG configuration. Tapping the camera-switch button opened camera `1`, and tapping again returned to camera `0`. Active Camera Clients in `dumpsys media.camera` confirmed the camera ID transitions.
 
-1. Launch `com.example.opencameraui/net.sourceforge.opencamera.MainActivity`.
-2. Record Open Camera's camera IDs, physical camera IDs, and which lens each maps to.
-3. Verify camera permissions and confirm the baseline preview runs.
+Important implication: selecting ultra-wide or telephoto requires switching the logical camera's physical sub-camera (or using a stream configuration that reaches it). Per-lens capability gating cannot assume every rear lens shares camera `0`'s ISO/exposure range.
 
 ## Test checklist
 
@@ -57,8 +61,8 @@ Status values: `Not run`, `In progress`, `Pass`, `Fail`, `Blocked`.
 
 | Area | Test | Status |
 | --- | --- | --- |
-| Baseline | App launches without crash under placeholder ID | Blocked (device locked) |
-| Baseline | Preview opens; camera switch cycles all available lenses | Not run |
+| Baseline | App launches without crash under placeholder ID | Pass (2026-12-28) |
+| Baseline | Preview opens; camera switch cycles all available lenses | Pass (rear `0` <-> front `1`) |
 | Baseline | JPG capture saves and appears in gallery | Not run |
 | Baseline | Existing raw-enabled capture saves JPG + DNG | Not run |
 | Exposure | Auto shutter + auto ISO still works after refactor | Not run |

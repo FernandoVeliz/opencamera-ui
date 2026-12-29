@@ -11,13 +11,15 @@ Two capabilities are the focus of the fork:
 
 ## Project status
 
-Early development. The upstream app builds and its unit tests pass unmodified apart from the placeholder identity.
+Early development. The upstream app builds with the placeholder identity and its legacy UI is still in place. The first shutter-priority ISO controller module is implemented and unit-tested, but is not yet connected to the camera engine.
 
 - [x] Fork imported with full upstream history
 - [x] Upstream remote and project remote configured
 - [x] Baseline debug build and unit tests pass locally
 - [x] Initial Motorola Edge 50 Pro Camera2 capability survey recorded
-- [ ] Exposure modes and shutter-priority ISO controller
+- [x] Baseline launch, rear preview, front preview, and camera switching verified on the Edge 50 Pro
+- [x] Pure shutter-priority ISO controller and unit tests
+- [ ] Exposure modes and ISO controller wired into the camera engine
 - [ ] JPG / RAW / JPG + RAW capture pipeline
 - [ ] Modern camera screen
 - [ ] Advanced settings home
