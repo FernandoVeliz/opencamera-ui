@@ -18,6 +18,7 @@ import com.example.opencameraui.lens.LensDescriptor;
 import com.example.opencameraui.lens.QuickLens;
 import com.example.opencameraui.lens.QuickLensPreferences;
 import com.example.opencameraui.lens.QuickLensResolver;
+import com.example.opencameraui.ui.CaptureFormatControlView;
 import com.example.opencameraui.ui.ShutterPriorityControlView;
 
 import java.io.File;
@@ -393,6 +394,9 @@ public class MainActivity extends AppCompatActivity implements PreferenceFragmen
         // Fork exposure control (visible Auto / Shutter priority UI on the legacy camera screen).
         ShutterPriorityControlView exposureControl = findViewById(R.id.shutter_priority_control);
         exposureControl.attachPreview(preview);
+        // Fork capture format selector (visible JPG / RAW / JPG+RAW control).
+        CaptureFormatControlView formatControl = findViewById(R.id.capture_format_control);
+        formatControl.attachPreview(preview);
 
         if( settings_is_open ) {
             // must be done after creating preview
