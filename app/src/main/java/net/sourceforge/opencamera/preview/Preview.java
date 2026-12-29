@@ -4,6 +4,12 @@ import net.sourceforge.opencamera.JavaImageFunctionsHDR;
 import net.sourceforge.opencamera.JavaImageFunctionsPreview;
 import net.sourceforge.opencamera.JavaImageProcessing;
 import net.sourceforge.opencamera.cameracontroller.RawImage;
+
+import com.example.opencameraui.exposure.ExposureLimit;
+import com.example.opencameraui.exposure.ExposureMode;
+import com.example.opencameraui.exposure.IsoDecision;
+import com.example.opencameraui.exposure.PreviewLumaMeter;
+import com.example.opencameraui.exposure.ShutterPriorityIsoController;
 //import net.sourceforge.opencamera.MainActivity;
 import net.sourceforge.opencamera.MyDebug;
 import net.sourceforge.opencamera.R;
@@ -71,6 +77,7 @@ import android.os.Build;
 import android.os.Bundle;
 //import android.os.Environment;
 import android.os.Handler;
+import android.os.SystemClock;
 import android.os.ParcelFileDescriptor;
 
 import androidx.annotation.NonNull;
@@ -145,6 +152,34 @@ public class Preview implements SurfaceHolder.Callback, TextureView.SurfaceTextu
     private int preview_bitmap_full_w = -1, preview_bitmap_full_h = -1; // for full bitmaps, we generate copies on the fly (as these need to be saved for preshots feature)
     private long last_preview_bitmap_time_ms; // time the last preview_bitmap was updated
     private RefreshPreviewBitmapTask refreshPreviewBitmapTask;
+
+    // Shutter-priority auto ISO (fork feature). The controller is pure logic; Preview supplies
+    // luma samples and applies its ISO decisions to the CameraController.
+    private static final int shutter_priority_metering_width_c = 64;
+    private static final int shutter_priority_metering_height_c = 48;
+    private static final long shutter_priority_metering_interval_ms_c = 66; // about 15 Hz
+    private static final long shutter_priority_baseline_window_ms_c = 300;
+    private static final int shutter_priority_baseline_min_samples_c = 3;
+    private Bitmap shutter_priority_metering_bitmap;
+    private boolean want_shutter_priority_metering;
+    private boolean shutter_priority_requested;
+    private boolean shutter_priority_active;
+    private boolean shutter_priority_waiting_for_baseline;
+    private long shutter_priority_shutter_ns = -1;
+    private double shutter_priority_ev;
+    private long shutter_priority_baseline_started_ms = -1;
+    private double shutter_priority_baseline_sum;
+    private int shutter_priority_baseline_samples;
+    private double shutter_priority_base_luma = -1.0;
+    private double shutter_priority_measured_luma = -1.0;
+    private final ShutterPriorityIsoController shutter_priority_iso_controller = new ShutterPriorityIsoController();
+    private int shutter_priority_iso;
+    private double shutter_priority_error_ev;
+    private double shutter_priority_target_luma = ShutterPriorityIsoController.DEFAULT_TARGET_LUMA;
+    private ExposureLimit shutter_priority_limit = ExposureLimit.NONE;
+    private boolean shutter_priority_converged;
+    private boolean shutter_priority_frozen_for_capture;
+    private long shutter_priority_last_iso_change_ms = -1;
 
     private boolean want_histogram; // whether to generate a histogram, requires want_preview_bitmap==true and use_preview_bitmap_small==true
     public enum HistogramType {
@@ -1453,6 +1488,9 @@ public class Preview implements SurfaceHolder.Callback, TextureView.SurfaceTextu
             debug_time = System.currentTimeMillis();
         }
         removePendingContinuousFocusReset();
+        // Stop the ISO loop for this camera, but remember a pending shutter-priority selection so
+        // that it can be reapplied when the next camera/preview starts.
+        deactivateShutterPriorityOnCamera(false);
         ring_buffer.flush(); // so we flush e.g. when switching cameras
         has_focus_area = false;
         focus_area_time = -1;
@@ -6690,6 +6728,7 @@ public class Preview implements SurfaceHolder.Callback, TextureView.SurfaceTextu
             public void onCompleted() {
                 if( MyDebug.LOG )
                     Log.d(TAG, "onCompleted");
+                resumeShutterPriorityAfterCapture();
                 applicationInterface.onPictureCompleted();
                 if( !using_android_l ) {
                     //is_preview_started = false; // preview automatically stopped due to taking photo on original Camera API
@@ -6846,6 +6885,7 @@ public class Preview implements SurfaceHolder.Callback, TextureView.SurfaceTextu
                 if( MyDebug.LOG ) {
                     Log.d(TAG, "count_cameraTakePicture is now: " + count_cameraTakePicture);
                 }
+                resumeShutterPriorityAfterCapture();
                 applicationInterface.onPhotoError();
                 phase = PHASE_NORMAL;
                 startCameraPreview(true, null);
@@ -6878,6 +6918,8 @@ public class Preview implements SurfaceHolder.Callback, TextureView.SurfaceTextu
 
             if( MyDebug.LOG )
                 Log.d(TAG, "about to call takePicture");
+            // Hold the converged ISO for this capture; the loop resumes in onCompleted()/onError().
+            freezeShutterPriorityForCapture();
             camera_controller.takePicture(pictureCallback, errorCallback);
             count_cameraTakePicture++;
             if( MyDebug.LOG ) {
@@ -7205,6 +7247,12 @@ public class Preview implements SurfaceHolder.Callback, TextureView.SurfaceTextu
 
                         //this.is_preview_started = true;
                         preview_started_state = PREVIEW_STARTED;
+                        // Re-arm a remembered shutter-priority selection when the preview (re)starts.
+                        // The native-auto baseline is captured first, then the fixed shutter is applied.
+                        // This covers returning from settings, switching cameras and switching back from video.
+                        if( shutter_priority_requested && !shutter_priority_active && !shutter_priority_waiting_for_baseline ) {
+                            armShutterPriorityBaseline();
+                        }
                         if( using_face_detection ) {
                             if( MyDebug.LOG )
                                 Log.d(TAG, "start face detection");
@@ -8792,6 +8840,7 @@ public class Preview implements SurfaceHolder.Callback, TextureView.SurfaceTextu
         Bitmap new_zebra_stripes_bitmap;
         Bitmap new_focus_peaking_bitmap;
         Bitmap preview_bitmap_full_copy;
+        double metering_luma = -1.0;
     }
 
     // use static class, and WeakReferences, to avoid memory leaks: https://stackoverflow.com/questions/44309241/warning-this-asynctask-class-should-be-static-or-leaks-might-occur/46166223
@@ -8803,21 +8852,25 @@ public class Preview implements SurfaceHolder.Callback, TextureView.SurfaceTextu
         private final WeakReference<Bitmap> zebra_stripes_bitmap_bufferReference;
         private final WeakReference<Bitmap> focus_peaking_bitmap_bufferReference;
         private final WeakReference<Bitmap> focus_peaking_bitmap_buffer_tempReference;
+        private final WeakReference<Bitmap> shutter_priority_metering_bitmapReference;
         private final boolean update_histogram;
         private final boolean update_preshot;
         private final int preview_bitmap_full_w;
         private final int preview_bitmap_full_h;
+        private final boolean update_metering;
 
-        RefreshPreviewBitmapTask(Preview preview, boolean update_histogram, boolean update_preshot, int preview_bitmap_full_w, int preview_bitmap_full_h) {
+        RefreshPreviewBitmapTask(Preview preview, boolean update_histogram, boolean update_preshot, int preview_bitmap_full_w, int preview_bitmap_full_h, boolean update_metering) {
             this.previewReference = new WeakReference<>(preview);
             this.preview_bitmapReference = new WeakReference<>(preview.preview_bitmap);
             this.zebra_stripes_bitmap_bufferReference = new WeakReference<>(preview.zebra_stripes_bitmap_buffer);
             this.focus_peaking_bitmap_bufferReference = new WeakReference<>(preview.focus_peaking_bitmap_buffer);
             this.focus_peaking_bitmap_buffer_tempReference = new WeakReference<>(preview.focus_peaking_bitmap_buffer_temp);
+            this.shutter_priority_metering_bitmapReference = new WeakReference<>(preview.shutter_priority_metering_bitmap);
             this.update_histogram = update_histogram;
             this.update_preshot = update_preshot;
             this.preview_bitmap_full_w = preview_bitmap_full_w;
             this.preview_bitmap_full_h = preview_bitmap_full_h;
+            this.update_metering = update_metering;
         }
 
         @Override
@@ -8835,6 +8888,7 @@ public class Preview implements SurfaceHolder.Callback, TextureView.SurfaceTextu
                 return null;
             }
             Bitmap preview_bitmap = preview_bitmapReference.get();
+            Bitmap metering_bitmap = shutter_priority_metering_bitmapReference.get();
             Bitmap zebra_stripes_bitmap_buffer = zebra_stripes_bitmap_bufferReference.get();
             Bitmap focus_peaking_bitmap_buffer = focus_peaking_bitmap_bufferReference.get();
             Bitmap focus_peaking_bitmap_buffer_temp = focus_peaking_bitmap_buffer_tempReference.get();
@@ -8855,6 +8909,14 @@ public class Preview implements SurfaceHolder.Callback, TextureView.SurfaceTextu
                     textureView.getBitmap(preview_bitmap);
                     if( MyDebug.LOG )
                         Log.d(TAG, "time after getBitmap: " + (System.currentTimeMillis() - debug_time));
+                }
+                if( update_metering && metering_bitmap != null ) {
+                    textureView.getBitmap(metering_bitmap);
+                    int metering_w = metering_bitmap.getWidth();
+                    int metering_h = metering_bitmap.getHeight();
+                    int [] metering_pixels = new int[metering_w * metering_h];
+                    metering_bitmap.getPixels(metering_pixels, 0, metering_w, 0, 0, metering_w, metering_h);
+                    result.metering_luma = PreviewLumaMeter.measure(metering_pixels, metering_w, metering_h).getMeanLuma();
                 }
                 if( preview_bitmap_full_w != -1 && preview_bitmap_full_h != -1 && update_preshot ) {
                     // much faster to create a fresh preview_bitmap_full to read into, instead of copying it after
@@ -9068,6 +9130,10 @@ public class Preview implements SurfaceHolder.Callback, TextureView.SurfaceTextu
 
             preview.refreshPreviewBitmapTask = null;
 
+            if( result.metering_luma >= 0.0 ) {
+                preview.onShutterPriorityLuma(result.metering_luma);
+            }
+
             if( MyDebug.LOG )
                 Log.d(TAG, "onPostExecute done, async task: " + this);
         }
@@ -9084,26 +9150,335 @@ public class Preview implements SurfaceHolder.Callback, TextureView.SurfaceTextu
         }
     }
 
+    /** Whether the current camera supports fixed-shutter auto ISO (shutter priority). */
+    public boolean supportsShutterPriority() {
+        if( !using_android_l || camera_controller == null || camera_controller.isCameraExtension() )
+            return false;
+        if( is_video || isTakingPhotoOrOnTimer() )
+            return false;
+        return supports_iso_range && supports_exposure_time;
+    }
+
+    /**
+     * Select a fixed shutter time in nanoseconds and EV offset for shutter-priority auto ISO.
+     * ISO is then controlled by the app's loop. The selection is remembered across camera
+     * close/reopen (for example when returning from settings or switching cameras) and reapplied
+     * only if the active camera supports the mode.
+     *
+     * @return true if the request was accepted for the current camera or stored for the next one.
+     */
+    public boolean startShutterPriority(long shutter_time_ns, double ev) {
+        if( shutter_time_ns <= 0 )
+            return false;
+        if( camera_controller != null && !supportsShutterPriority() )
+            return false;
+        shutter_priority_shutter_ns = shutter_time_ns;
+        shutter_priority_ev = Double.isFinite(ev) ? Math.max(-10.0, Math.min(10.0, ev)) : 0.0;
+        shutter_priority_requested = true;
+        if( camera_controller != null ) {
+            if( shutter_priority_active )
+                return applyShutterPriorityOnCamera();
+            // First capture a short native-auto baseline. The controller targets the brightness the
+            // device's own AE chose before the shutter was fixed, so entering the mode does not
+            // suddenly brighten or darken the preview relative to the stock AE program.
+            return armShutterPriorityBaseline();
+        }
+        return true;
+    }
+
+    /** Return to normal auto exposure and forget any remembered shutter-priority selection. */
+    public void stopShutterPriority() {
+        shutter_priority_requested = false;
+        deactivateShutterPriorityOnCamera(true);
+    }
+
+    /** True when shutter priority is currently driving the open camera. */
+    public boolean isShutterPriorityActive() {
+        return shutter_priority_active;
+    }
+
+    /** The active or last clamped shutter-priority exposure time, or -1 if never set. */
+    public long getShutterPriorityShutterTime() {
+        return shutter_priority_shutter_ns;
+    }
+
+    public double getShutterPriorityEv() {
+        return shutter_priority_ev;
+    }
+
+    /** The ISO most recently selected by the controller (or the seed ISO before convergence). */
+    public int getShutterPriorityIso() {
+        return shutter_priority_iso;
+    }
+
+    /** Positive means brighter than target is needed; negative means too bright. */
+    public double getShutterPriorityErrorEv() {
+        return shutter_priority_error_ev;
+    }
+
+    public double getShutterPriorityTargetLuma() {
+        return shutter_priority_target_luma;
+    }
+
+    public ExposureLimit getShutterPriorityLimit() {
+        return shutter_priority_limit;
+    }
+
+    public boolean isShutterPriorityConverged() {
+        return shutter_priority_converged;
+    }
+
+    /** True while waiting for the native-auto luminance baseline before the loop starts. */
+    public boolean isShutterPriorityWaitingForBaseline() {
+        return shutter_priority_waiting_for_baseline;
+    }
+
+    /** True while ISO is held fixed for an in-progress still capture. */
+    public boolean isShutterPriorityFrozenForCapture() {
+        return shutter_priority_frozen_for_capture;
+    }
+
+    /** Last linear luma sample measured by the metering path, or -1 if none yet. */
+    public double getShutterPriorityMeasuredLuma() {
+        return shutter_priority_measured_luma;
+    }
+
+    /** Native-auto linear luma baseline captured when the mode was armed, or -1 if unavailable. */
+    public double getShutterPriorityBaselineLuma() {
+        return shutter_priority_base_luma;
+    }
+
+    public ExposureMode getExposureMode() {
+        if( shutter_priority_active )
+            return ExposureMode.SHUTTER_PRIORITY;
+        if( camera_controller != null && camera_controller.isManualISO() )
+            return ExposureMode.MANUAL;
+        return ExposureMode.AUTO;
+    }
+
+    private boolean armShutterPriorityBaseline() {
+        if( !shutter_priority_requested || camera_controller == null || is_video || camera_controller.isCameraExtension() )
+            return false;
+        if( !supports_iso_range || !supports_exposure_time )
+            return false;
+        if( shutter_priority_waiting_for_baseline )
+            return true;
+
+        shutter_priority_waiting_for_baseline = true;
+        shutter_priority_baseline_started_ms = -1;
+        shutter_priority_baseline_sum = 0.0;
+        shutter_priority_baseline_samples = 0;
+        shutter_priority_base_luma = -1.0;
+        shutter_priority_error_ev = 0.0;
+        shutter_priority_limit = ExposureLimit.NONE;
+        shutter_priority_converged = false;
+        enableShutterPriorityMetering();
+        if( MyDebug.LOG )
+            Log.d(TAG, "armed shutter priority baseline capture");
+        return true;
+    }
+
+    private boolean applyShutterPriorityOnCamera() {
+        if( camera_controller == null || !shutter_priority_requested || is_video || camera_controller.isCameraExtension() )
+            return false;
+        if( !supports_iso_range || !supports_exposure_time ) {
+            deactivateShutterPriorityOnCamera(false);
+            return false;
+        }
+        if( shutter_priority_shutter_ns <= 0 || !(shutter_priority_base_luma > 0.0) ) {
+            deactivateShutterPriorityOnCamera(false);
+            return false;
+        }
+
+        long min = getMinimumExposureTime();
+        long max = getMaximumExposureTime();
+        long shutter = Math.max(min, Math.min(max, shutter_priority_shutter_ns));
+        int isoMin = getMinimumISO();
+        int isoMax = getMaximumISO();
+        boolean was_active = shutter_priority_active;
+
+        // Seed from the previous controlled ISO when adjusting EV/shutter on the same camera,
+        // otherwise from the latest capture result (usually the native AE's ISO).
+        int seedIso = isoMin;
+        if( was_active && shutter_priority_iso >= isoMin && shutter_priority_iso <= isoMax ) {
+            seedIso = shutter_priority_iso;
+        }
+        else if( camera_controller.captureResultHasIso() ) {
+            seedIso = Math.max(isoMin, Math.min(isoMax, camera_controller.captureResultIso()));
+        }
+
+        shutter_priority_shutter_ns = shutter;
+        shutter_priority_iso = seedIso;
+        shutter_priority_target_luma = clampTargetLuma(shutter_priority_base_luma, shutter_priority_ev);
+        shutter_priority_error_ev = 0.0;
+        shutter_priority_limit = ExposureLimit.NONE;
+        shutter_priority_converged = false;
+        shutter_priority_frozen_for_capture = false;
+        shutter_priority_waiting_for_baseline = false;
+        shutter_priority_last_iso_change_ms = -1;
+        shutter_priority_iso_controller.reset();
+
+        // setExposureTime() only takes effect in Camera2 manual mode, so set the shutter first
+        // and then switch to manual ISO, which applies both values together.
+        camera_controller.setExposureTime(shutter);
+        camera_controller.setManualISO(true, seedIso);
+        shutter_priority_active = true;
+        enableShutterPriorityMetering();
+        if( MyDebug.LOG )
+            Log.d(TAG, "shutter priority active: shutter=" + shutter + " seedIso=" + seedIso + " baseLuma=" + shutter_priority_base_luma + " target=" + shutter_priority_target_luma);
+        return true;
+    }
+
+    private static double clampTargetLuma(double baseline_luma, double ev) {
+        double target = baseline_luma * Math.pow(2.0, ev);
+        return Math.max(1.0e-4, Math.min(1.0, target));
+    }
+
+    private void deactivateShutterPriorityOnCamera(boolean restoreAutoExposure) {
+        boolean was_active = shutter_priority_active;
+        shutter_priority_active = false;
+        shutter_priority_waiting_for_baseline = false;
+        shutter_priority_baseline_started_ms = -1;
+        shutter_priority_baseline_sum = 0.0;
+        shutter_priority_baseline_samples = 0;
+        shutter_priority_base_luma = -1.0;
+        shutter_priority_frozen_for_capture = false;
+        shutter_priority_last_iso_change_ms = -1;
+        shutter_priority_limit = ExposureLimit.NONE;
+        shutter_priority_converged = false;
+        disableShutterPriorityMetering();
+        if( was_active && restoreAutoExposure && camera_controller != null ) {
+            camera_controller.setManualISO(false, 0);
+        }
+    }
+
+    private void onShutterPriorityLuma(double measured_luma) {
+        if( measured_luma < 0.0 || camera_controller == null )
+            return;
+        shutter_priority_measured_luma = measured_luma;
+
+        if( shutter_priority_waiting_for_baseline && !shutter_priority_active ) {
+            long now = SystemClock.elapsedRealtime();
+            if( shutter_priority_baseline_started_ms < 0 )
+                shutter_priority_baseline_started_ms = now;
+            shutter_priority_baseline_sum += measured_luma;
+            shutter_priority_baseline_samples++;
+            if( shutter_priority_baseline_samples >= shutter_priority_baseline_min_samples_c &&
+                    now - shutter_priority_baseline_started_ms >= shutter_priority_baseline_window_ms_c ) {
+                double baseline = shutter_priority_baseline_sum / shutter_priority_baseline_samples;
+                shutter_priority_base_luma = Math.max(1.0e-4, Math.min(1.0, baseline));
+                shutter_priority_waiting_for_baseline = false;
+                applyShutterPriorityOnCamera();
+            }
+            return;
+        }
+
+        if( !shutter_priority_active || shutter_priority_frozen_for_capture )
+            return;
+        if( !(shutter_priority_base_luma > 0.0) )
+            return;
+
+        // Camera2 preview pipelines can be several frames behind an ISO request, especially at
+        // long preview exposures. Do not stack corrections on stale luminance: wait for the
+        // preview to reflect the last change before measuring again.
+        long now = SystemClock.elapsedRealtime();
+        if( shutter_priority_last_iso_change_ms >= 0 ) {
+            long shutter_ms = Math.max(1L, shutter_priority_shutter_ns / 1000000L);
+            long cooldown_ms = Math.min(1000L, 500L + 4L * shutter_ms);
+            if( now - shutter_priority_last_iso_change_ms < cooldown_ms )
+                return;
+        }
+
+        double target = clampTargetLuma(shutter_priority_base_luma, shutter_priority_ev);
+        IsoDecision decision = shutter_priority_iso_controller.updateForTarget(
+                measured_luma, shutter_priority_iso, getMinimumISO(), getMaximumISO(), target);
+        shutter_priority_error_ev = decision.getErrorEv();
+        shutter_priority_target_luma = decision.getTargetLuma();
+        shutter_priority_limit = decision.getLimit();
+        shutter_priority_converged = decision.getConverged();
+        if( decision.getApplied() && decision.getIso() != shutter_priority_iso ) {
+            camera_controller.setISO(decision.getIso());
+            shutter_priority_iso = camera_controller.getISO();
+            shutter_priority_last_iso_change_ms = now;
+            // The convergence flag from this decision describes the luminance before the change.
+            shutter_priority_converged = false;
+        }
+        else {
+            shutter_priority_iso = decision.getIso();
+        }
+        if( MyDebug.LOG )
+            Log.d(TAG, "shutter priority luma=" + measured_luma + " target=" + target + " errorEv=" + shutter_priority_error_ev + " iso=" + shutter_priority_iso + " limit=" + shutter_priority_limit);
+    }
+
+    private void freezeShutterPriorityForCapture() {
+        if( shutter_priority_active && camera_controller != null ) {
+            shutter_priority_iso = camera_controller.getISO();
+            shutter_priority_frozen_for_capture = true;
+        }
+    }
+
+    private void resumeShutterPriorityAfterCapture() {
+        if( shutter_priority_active ) {
+            shutter_priority_frozen_for_capture = false;
+        }
+    }
+
+    private void enableShutterPriorityMetering() {
+        if( !(cameraSurface instanceof TextureView) ) {
+            Log.w(TAG, "shutter priority metering requires a TextureView preview");
+            return;
+        }
+        if( shutter_priority_metering_bitmap == null ) {
+            try {
+                shutter_priority_metering_bitmap = Bitmap.createBitmap(
+                        shutter_priority_metering_width_c, shutter_priority_metering_height_c, Bitmap.Config.ARGB_8888);
+            }
+            catch(IllegalArgumentException e) {
+                MyDebug.logStackTrace(TAG, "failed to create shutter priority metering bitmap", e);
+                return;
+            }
+        }
+        want_shutter_priority_metering = true;
+    }
+
+    private void disableShutterPriorityMetering() {
+        want_shutter_priority_metering = false;
+        if( shutter_priority_metering_bitmap != null ) {
+            recycleBitmapForPreviewTask(shutter_priority_metering_bitmap);
+            shutter_priority_metering_bitmap = null;
+        }
+    }
+
     public static final int preshot_interval_ms = 100; // interval in ms between preshot frames
 
     private void refreshPreviewBitmap() {
         final int refresh_histogram_rate_ms = 200;
+        boolean preview_bitmaps_available = want_preview_bitmap &&
+                ( ( use_preview_bitmap_small && preview_bitmap != null ) || ( use_preview_bitmap_full && preview_bitmap_full_w != -1 && preview_bitmap_full_h != -1 ) );
+        boolean update_metering = want_shutter_priority_metering && shutter_priority_metering_bitmap != null &&
+                (shutter_priority_active || shutter_priority_waiting_for_baseline) && !shutter_priority_frozen_for_capture;
+        if( !preview_bitmaps_available && !update_metering )
+            return;
         // if want_pre_shots==true, this should take priority over other options as it affects the interval between the pre-shots
         // but the value shouldn't be too long, as then zebra stripes or focus peaking (if they are enabled) would be too jerky
-        final long refresh_time = want_pre_shots ? preshot_interval_ms : (want_zebra_stripes || want_focus_peaking) ? 83 : refresh_histogram_rate_ms;
+        long refresh_time = want_pre_shots ? preshot_interval_ms : (want_zebra_stripes || want_focus_peaking) ? 83 : refresh_histogram_rate_ms;
+        if( update_metering ) {
+            // Shutter-priority auto ISO needs a much fresher sample than the histogram refresh.
+            refresh_time = Math.min(refresh_time, shutter_priority_metering_interval_ms_c);
+        }
         long time_now = System.currentTimeMillis();
-        if( want_preview_bitmap &&
-                ( ( use_preview_bitmap_small && preview_bitmap != null ) || ( use_preview_bitmap_full && preview_bitmap_full_w != -1 && preview_bitmap_full_h != -1 ) )
+        if( ( preview_bitmaps_available || update_metering )
                 && !is_paused && !applicationInterface.isPreviewInBackground() &&
                 !refreshPreviewBitmapTaskIsRunning() && time_now > last_preview_bitmap_time_ms + refresh_time ) {
             if( MyDebug.LOG )
                 Log.d(TAG, "refreshPreviewBitmap");
             // even if we're running the background task at a faster rate (due to zebra stripes etc), we still update the histogram
             // at the standard rate
-            boolean update_histogram = want_histogram && time_now > last_histogram_time_ms + refresh_histogram_rate_ms;
+            boolean update_histogram = preview_bitmaps_available && want_histogram && time_now > last_histogram_time_ms + refresh_histogram_rate_ms;
             if( MyDebug.LOG ) {
                 Log.d(TAG, "update_histogram: " + update_histogram);
                 Log.d(TAG, "want_histogram: " + want_histogram);
+                Log.d(TAG, "update_metering: " + update_metering);
                 Log.d(TAG, "time_now: " + time_now);
                 Log.d(TAG, "last_preview_bitmap_time_ms: " + last_preview_bitmap_time_ms);
                 Log.d(TAG, "last_histogram_time_ms: " + last_histogram_time_ms);
@@ -9119,11 +9494,11 @@ public class Preview implements SurfaceHolder.Callback, TextureView.SurfaceTextu
                 // don't take preshot - instead flush
                 ring_buffer.flush();
             }
-            else if( want_pre_shots ) {
+            else if( preview_bitmaps_available && want_pre_shots ) {
                 update_preshot = true;
             }
 
-            refreshPreviewBitmapTask = new RefreshPreviewBitmapTask(this, update_histogram, update_preshot, preview_bitmap_full_w, preview_bitmap_full_h);
+            refreshPreviewBitmapTask = new RefreshPreviewBitmapTask(this, update_histogram, update_preshot, preview_bitmap_full_w, preview_bitmap_full_h, update_metering);
             refreshPreviewBitmapTask.execute();
         }
     }

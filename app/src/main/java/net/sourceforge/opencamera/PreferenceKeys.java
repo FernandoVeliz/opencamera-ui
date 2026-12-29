@@ -37,7 +37,9 @@ public class PreferenceKeys {
      */
     public static final String MagneticAccuracyPreferenceKey = "done_magnetic_accuracy";
 
-    public static final String CameraAPIPreferenceDefault = "preference_camera_api_old";
+    // Fork default: Camera2 is required for manual exposure, shutter priority, and RAW. Devices
+    // without Camera2 support still fall back to Camera1 in MyApplicationInterface.useCamera2().
+    public static final String CameraAPIPreferenceDefault = "preference_camera_api_camera2";
     public static final String CameraAPIPreferenceKey = "preference_camera_api";
 
     private static String getCameraIDKey(int cameraId, String cameraIdSPhysical) {

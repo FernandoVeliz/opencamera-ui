@@ -238,6 +238,36 @@ class ShutterPriorityIsoControllerTest {
     }
 
     @Test
+    fun explicitTargetCanBeUsedForCalibratedExposure() {
+        val decision = ShutterPriorityIsoController().updateForTarget(
+            measuredLuma = 0.025, // half of the explicit 0.05 target => +1 EV error
+            currentIso = 400,
+            isoMin = 100,
+            isoMax = 25500,
+            targetLuma = 0.05,
+        )
+
+        assertEquals(0.05, decision.targetLuma, 1.0e-12)
+        assertEquals(1.0, decision.errorEv, 1.0e-9)
+        assertTrue(decision.applied)
+        assertEquals(635, decision.iso) // 400 * 2^0.7 -> 649, nearest 1/3-stop step is 635
+    }
+
+    @Test
+    fun explicitTargetIsClampedToValidLumaWindow() {
+        val low = ShutterPriorityIsoController().updateForTarget(0.18, 400, 100, 25500, 1.0e-9)
+        val high = ShutterPriorityIsoController().updateForTarget(0.18, 400, 100, 25500, 9.0)
+
+        assertEquals(1.0e-4, low.targetLuma, 0.0)
+        assertEquals(1.0, high.targetLuma, 0.0)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun explicitTargetMustBePositive() {
+        ShutterPriorityIsoController().updateForTarget(0.18, 400, 100, 25500, 0.0)
+    }
+
+    @Test
     fun invalidLumaIsIgnoredAndDoesNotConsumeTheUpdateSlot() {
         val controller = ShutterPriorityIsoController()
 

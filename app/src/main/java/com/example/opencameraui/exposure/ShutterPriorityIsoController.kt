@@ -97,18 +97,34 @@ class ShutterPriorityIsoController(
         isoMax: Int,
         ev: Double = 0.0,
     ): IsoDecision {
+        val clampedEv = if (ev.isFinite()) ev.coerceIn(-MAX_EV, MAX_EV) else 0.0
+        return updateForTarget(measuredLuma, currentIso, isoMin, isoMax, baseTargetLuma * 2.0.pow(clampedEv))
+    }
+
+    /**
+     * Like [update], but with an explicit target linear luminance instead of a target derived
+     * from [baseTargetLuma] and EV. Used when the shutter-priority target is calibrated from the
+     * device's own auto-exposure output instead of a fixed 18% grey target.
+     */
+    fun updateForTarget(
+        measuredLuma: Double,
+        currentIso: Int,
+        isoMin: Int,
+        isoMax: Int,
+        targetLuma: Double,
+    ): IsoDecision {
         require(isoMin > 0) { "isoMin must be positive" }
         require(isoMax >= isoMin) { "isoMax must not be below isoMin" }
         require(currentIso > 0) { "currentIso must be positive" }
+        require(targetLuma.isFinite() && targetLuma > 0.0) { "targetLuma must be positive and finite" }
 
         val clampedIso = currentIso.coerceIn(isoMin, isoMax)
-        val clampedEv = if (ev.isFinite()) ev.coerceIn(-MAX_EV, MAX_EV) else 0.0
-        val targetLuma = baseTargetLuma * 2.0.pow(clampedEv)
+        val target = targetLuma.coerceIn(MIN_LUMA, MAX_LUMA)
 
         if (!measuredLuma.isFinite() || measuredLuma <= 0.0) {
             return IsoDecision(
                 iso = clampedIso,
-                targetLuma = targetLuma,
+                targetLuma = target,
                 errorEv = 0.0,
                 applied = false,
                 limit = ExposureLimit.NONE,
@@ -117,7 +133,7 @@ class ShutterPriorityIsoController(
         }
 
         val luma = measuredLuma.coerceIn(MIN_LUMA, MAX_LUMA)
-        val errorEv = ln(targetLuma / luma) / LN_2
+        val errorEv = ln(target / luma) / LN_2
         val neededIso = clampedIso * 2.0.pow(errorEv)
         val limit = when {
             errorEv > limitWarningEv && neededIso > isoMax -> ExposureLimit.TOO_DARK
@@ -130,23 +146,23 @@ class ShutterPriorityIsoController(
         val updateDue = lastUpdateSample == Long.MIN_VALUE ||
             validSamples - lastUpdateSample >= updateEveryNSamples
         if (!updateDue) {
-            return IsoDecision(clampedIso, targetLuma, errorEv, applied = false, limit = limit, converged = converged)
+            return IsoDecision(clampedIso, target, errorEv, applied = false, limit = limit, converged = converged)
         }
         lastUpdateSample = validSamples
 
         if (abs(errorEv) <= deadbandEv) {
-            return IsoDecision(clampedIso, targetLuma, errorEv, applied = false, limit = limit, converged = converged)
+            return IsoDecision(clampedIso, target, errorEv, applied = false, limit = limit, converged = converged)
         }
 
         val correctionEv = (errorEv * gain).coerceIn(-maxStepEv, maxStepEv)
         val nextIso = quantizeIso(clampedIso * 2.0.pow(correctionEv), isoMin, isoMax)
         if (nextIso == clampedIso) {
-            return IsoDecision(clampedIso, targetLuma, errorEv, applied = false, limit = limit, converged = converged)
+            return IsoDecision(clampedIso, target, errorEv, applied = false, limit = limit, converged = converged)
         }
 
         return IsoDecision(
             iso = nextIso,
-            targetLuma = targetLuma,
+            targetLuma = target,
             errorEv = errorEv,
             applied = true,
             limit = limit,
