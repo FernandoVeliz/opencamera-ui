@@ -158,6 +158,7 @@ Tapping the pill opens a bottom-sheet dialog:
 - Tapping `AUTO` hands that control back. Turning Auto off seeds the slider from the current automatic value.
 - The four programs emerge from the two toggles: both on = Auto; shutter off + ISO on = shutter priority; shutter on + ISO off = ISO priority; both off = full manual.
 - The status line shows live ISO/shutter values, convergence, or a range-limit message with guidance.
+- The sheet background is translucent (about 87% opaque) so the viewfinder shows through without being darkened. There is no dim scrim, dim amount, or shadow backdrop behind the sheet. The pill is hidden while the sheet is open so it does not ghost through the translucent panel, and returns when the sheet is dismissed.
 - **Done**, Back, or tapping outside dismisses the sheet.
 
 ### Persistence
