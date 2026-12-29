@@ -108,6 +108,8 @@ import kotlin.math.roundToInt
 
 private enum class CameraSheet { NONE, LENSES, FORMAT, MORE }
 
+private enum class ComposeSettingsPage { PROCESSING }
+
 /**
  * Modern Compose camera screen laid over the existing Open Camera preview.
  *
@@ -123,6 +125,7 @@ fun ModernCameraScreen(bridge: CameraScreenBridge) {
         var state by remember { mutableStateOf(bridge.readState()) }
         var sheet by remember { mutableStateOf(CameraSheet.NONE) }
         var showSettingsHub by remember { mutableStateOf(false) }
+        var settingsPage by remember { mutableStateOf<ComposeSettingsPage?>(null) }
         var galleryImage by remember { mutableStateOf<ImageBitmap?>(null) }
         var lastGalleryRef by remember { mutableStateOf<Bitmap?>(null) }
 
@@ -147,7 +150,12 @@ fun ModernCameraScreen(bridge: CameraScreenBridge) {
 
         BackHandler(enabled = showSettingsHub || sheet != CameraSheet.NONE) {
             if (showSettingsHub) {
-                showSettingsHub = false
+                if (settingsPage != null) {
+                    // Back from a Compose-native category screen returns to the settings hub.
+                    settingsPage = null
+                } else {
+                    showSettingsHub = false
+                }
             } else {
                 sheet = CameraSheet.NONE
             }
@@ -165,21 +173,37 @@ fun ModernCameraScreen(bridge: CameraScreenBridge) {
         ) {
             val current = state
             if (showSettingsHub) {
-                // Compose settings home: every legacy preference screen stays reachable through
-                // the category rows, and the camera UI is removed from composition while it is up.
-                SettingsHub(
-                    onOpenCategory = { fragmentClassName ->
-                        // Keep the hub as the Compose state underneath the legacy preference
-                        // fragment, so Back from a category returns to the settings hub first.
-                        sheet = CameraSheet.NONE
-                        bridge.openSettingsSubScreen(fragmentClassName)
-                    },
-                    onOpenLegacySettings = {
-                        sheet = CameraSheet.NONE
-                        bridge.openSettings()
-                    },
-                    onDismiss = { showSettingsHub = false },
-                )
+                // Compose settings home: Compose-native categories are shown in place, while the
+                // remaining categories launch their existing legacy preference screen through
+                // PreferenceSubHostFragment. The hub stays as state underneath either way, so Back
+                // from a category returns to the settings hub first.
+                val page = settingsPage
+                if (page == ComposeSettingsPage.PROCESSING) {
+                    ProcessingSettingsScreen(
+                        choices = current.processingChoices,
+                        onSelect = { key, value -> bridge.setProcessingChoice(key, value) },
+                        onBack = { settingsPage = null },
+                    )
+                } else {
+                    SettingsHub(
+                        onOpenCategory = { fragmentClassName ->
+                            sheet = CameraSheet.NONE
+                            if (fragmentClassName == PreferenceSubProcessing::class.java.name) {
+                                settingsPage = ComposeSettingsPage.PROCESSING
+                            } else {
+                                bridge.openSettingsSubScreen(fragmentClassName)
+                            }
+                        },
+                        onOpenLegacySettings = {
+                            sheet = CameraSheet.NONE
+                            bridge.openSettings()
+                        },
+                        onDismiss = {
+                            settingsPage = null
+                            showSettingsHub = false
+                        },
+                    )
+                }
             } else {
             // While a sheet is open (or the preview is paused after a capture) only the sheet /
             // pause actions are drawn over the undimmed viewfinder.
@@ -205,6 +229,7 @@ fun ModernCameraScreen(bridge: CameraScreenBridge) {
                     onSettings = {
                         sheet = CameraSheet.NONE
                         if (current.popupOpen) bridge.closePopup()
+                        settingsPage = null
                         showSettingsHub = true
                     },
                     onFormatCycle = {
@@ -309,6 +334,7 @@ fun ModernCameraScreen(bridge: CameraScreenBridge) {
                     onToggleAutoStabilise = { bridge.toggleAutoStabilise() },
                     onAllSettings = {
                         sheet = CameraSheet.NONE
+                        settingsPage = null
                         showSettingsHub = true
                     },
                     onDismiss = { sheet = CameraSheet.NONE },
@@ -512,6 +538,137 @@ private fun SettingsSectionHeader(title: String) {
         letterSpacing = 1.1.sp,
         modifier = Modifier.padding(top = 18.dp, bottom = 2.dp),
     )
+}
+
+/**
+ * Compose-native replacement for the legacy Processing settings category: anti-banding, edge
+ * mode and noise-reduction mode, populated from Preview's supported camera characteristics.
+ * Selecting a value persists the preference and reconfigures the camera immediately.
+ */
+@Composable
+private fun ProcessingSettingsScreen(
+    choices: List<ProcessingChoice>,
+    onSelect: (String, String) -> Unit,
+    onBack: () -> Unit,
+) {
+    val context = LocalContext.current
+    Surface(
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag("settings_processing"),
+        color = OcHubBackground,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 28.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(OcBarSurface)
+                        .border(1.dp, OcStroke, CircleShape)
+                        .clickable(role = Role.Button, onClick = onBack)
+                        .semantics { contentDescription = context.getString(R.string.ocui_settings_back) }
+                        .testTag("settings_back"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "‹",
+                        color = OcTextPrimary,
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Text(
+                    text = context.getString(R.string.ocui_settings_processing),
+                    color = OcTextPrimary,
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+            Text(
+                text = context.getString(R.string.ocui_settings_processing_summary),
+                color = OcTextSecondary,
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
+                modifier = Modifier.padding(top = 10.dp),
+            )
+            if (choices.isEmpty()) {
+                Text(
+                    text = context.getString(R.string.ocui_settings_processing_unavailable),
+                    color = OcTextSecondary,
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp,
+                    modifier = Modifier.padding(top = 16.dp),
+                )
+            }
+            for (choice in choices) {
+                Text(
+                    text = choice.title,
+                    color = OcTextPrimary,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(top = 18.dp, bottom = 6.dp),
+                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(OcRaised)
+                        .padding(4.dp),
+                ) {
+                    for ((index, value) in choice.values.withIndex()) {
+                        val entry = choice.entries.getOrNull(index) ?: value
+                        val selected = value == choice.selectedValue
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(38.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (selected) OcAccent else Color.Transparent)
+                                .clickable(enabled = !selected, role = Role.RadioButton) {
+                                    onSelect(choice.key, value)
+                                }
+                                .semantics {
+                                    contentDescription = "${choice.title}: $entry"
+                                    this.selected = selected
+                                }
+                                .testTag("processing_${choice.key}_$value")
+                                .padding(horizontal = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = entry,
+                                color = if (selected) OcOnAccent else OcTextPrimary,
+                                fontSize = 13.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (selected) {
+                                Text(
+                                    text = "✓",
+                                    color = OcOnAccent,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 // ----- Top bar ----------------------------------------------------------------------------------

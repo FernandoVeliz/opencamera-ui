@@ -282,6 +282,13 @@ class ModernCameraScreenInstrumentedTest {
             composeRule.onNodeWithTag(tag).performScrollTo().assertExists()
         }
 
+        // Processing is Compose-native: it opens in place and Back returns to the settings hub.
+        composeRule.onNodeWithTag("settings_item_processing").performScrollTo().performClick()
+        waitNode("settings_processing")
+        composeRule.onNodeWithTag("settings_back").performScrollTo().performClick()
+        waitNoNode("settings_processing")
+        waitNode("settings_hub")
+
         // Back inside the hub returns to the camera without opening any legacy screen.
         composeRule.onNodeWithTag("settings_back").performScrollTo().performClick()
         waitNoNode("settings_hub")
