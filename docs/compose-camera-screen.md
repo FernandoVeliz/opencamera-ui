@@ -74,33 +74,28 @@ In `DrawPreview.updateSettings()`, the fork hides the legacy time, free-memory, 
 
 ## Verification
 
-### Local build verification (2026-12-29, no device)
+### Local build verification (2026-12-29)
 
 - `.\gradlew.bat testDebugUnitTest assembleDebug assembleDebugAndroidTest` → `BUILD SUCCESSFUL`: **128 JVM unit tests pass** (100 fork + 28 upstream, 0 failures/errors/skipped) and both the debug app APK and the androidTest APK compile.
 - `ModernCameraScreenInstrumentedTest` now has **4 tests**: the existing 3 plus `settingsHubOpensLegacyCategoriesAndReturnsToCamera`, which asserts the hub rows, hub Back button, opening `PreferenceSubPhoto` through `PreferenceSubHostFragment` and closing it with system Back, and opening/closing the legacy root list via **Full settings list**.
-- On-device runs of the 4 Compose tests and the rest of the 11-test fork suite are **pending user approval** (phone testing was declined on 2026-12-29).
 
-### Automated (Motorola Edge 50 Pro, Android 14, 2026-12-28/29, all device runs over wireless debugging `192.168.100.10:5555`)
+### On-device verification (Motorola Edge 50 Pro, Android 14, 2026-12-29, wireless debugging `192.168.100.10:5555`)
 
+- Phone testing was approved on 2026-12-29; the APK under test was the debug build of `feat/compose-settings-hub` (stacked on `feat/photo-mode-descriptions`).
 - **JVM unit tests:** 128 pass (100 fork + 28 upstream; the UI is covered on-device).
-- **Instrumented tests:** 10 pass across the fork suite, including the new `ModernCameraScreenInstrumentedTest` (3 tests):
-  - `modernControlsDriveLensSheetExposureSheetAndPopup`
-    - asserts the Compose controls (flash, mode switch, More, Settings, gallery, switch camera, lens labels, top format pill) exist over the preview;
-    - verifies the thumbnail-animation target equals the gallery button's window center/size (`DrawPreview.getModernThumbnailAnimationTarget*`), i.e. bottom-left;
-    - long-presses the top format pill, asserts the three-option **Capture format** dialog (`JPG`, `RAW`, `JPG+RAW`), and closes it;
-    - opens the lens sheet, hides `3x`, resets all lenses, closes the sheet;
-    - verifies the always-visible exposure panel: swipes the shutter slider out of Auto, waits for shutter-priority activation, taps the small AUTO button to restore Auto, toggles ISO AUTO into ISO priority and back;
-    - opens the Compose More options sheet, checks the Standard photo mode and All settings entries, steps Timer up/down and Grid up/down checking the persisted preferences, toggles Auto-level twice if available, and closes the sheet.
-  - `modernControlsSwitchFormatLensCameraVideoAndCapture`
-    - taps the top format pill through `JPG → RAW → JPG+RAW → JPG` and waits for the preference/effective format and camera reconfiguration each time;
-    - switches lenses `1x → 0.6x → 1x` from the quick row, asserting the top format pill is present immediately after each tap and after the switch;
-    - clicks the Compose shutter, waits for a new file in `/sdcard/DCIM/OpenCamera`, then deletes it and rescans;
-    - switches `PHOTO → VIDEO` and back, verifying photo-only controls (including the top format pill) hide in video;
-    - switches to the front camera (lens row hides) and back.
-  - `pausePreviewShowsComposeTrashActionAndDeletesTheCapture`
-    - enables `preference_pause_preview`, captures through the Compose shutter, waits for the paused preview and Compose **Trash**/**Share** actions, clicks **Trash**, verifies the capture file is deleted and the preview resumes;
-    - restores the pause preference afterwards.
-- Existing device suites (`QuickLensControlInstrumentedTest`, `CaptureFormatControlInstrumentedTest` ×2, `ShutterPriorityControlInstrumentedTest`, `ShutterPriorityInstrumentedTest` ×2, `LensProbeInstrumentedTest`) all still pass on top of the Compose overlay.
+- **Compose test class:** `ModernCameraScreenInstrumentedTest` **passed 4/4** when run alone, and passed 4/4 again after adding the HUD/focus assertions.
+- **Full fork suite:** **11/11 pass** (4 Compose + `QuickLensControlInstrumentedTest` + `CaptureFormatControlInstrumentedTest` ×2 + `ShutterPriorityControlInstrumentedTest` + `ShutterPriorityInstrumentedTest` ×2 + `LensProbeInstrumentedTest`) on the final run. The first full-suite run had one transient failure in `modernControlsDriveLensSheetExposureSheetAndPopup` (`modern_flash` not found immediately after `normalizeState()`, while the reopened camera still reported no flash support); `normalizeState()` now waits for `modern_flash` before returning, which is consistent with the existing polled-state waiting pattern. The two full-suite runs after that hardening passed 11/11.
+- Coverage added to `modernControlsDriveLensSheetExposureSheetAndPopup` and verified on device:
+  - Compose HUD pill exists (`camera_hud`) with the default legacy HUD preferences (time, battery, free storage);
+  - the More sheet scrolls with `performScrollTo()`, exposes the Standard photo-mode description (`Standard: Standard single photo`), has the Focus row (`focus_next`), round-trips Repeat via `preference_burst_mode`, and still round-trips Timer/Grid/Auto-level.
+- Coverage added to `settingsHubOpensLegacyCategoriesAndReturnsToCamera` and verified on device:
+  - all 10 hub rows exist (Photo, Video, Camera controls, Preview, On-screen GUI, Location, Processing, Settings manager, Open source licences, Full settings list);
+  - hub Back returns to the camera;
+  - the Photo category opens the legacy `PreferenceSubPhoto` screen through `PreferenceSubHostFragment`, and system Back closes it and resumes the preview/camera;
+  - Full settings list opens the legacy root `MyPreferenceFragment`, and popping it returns to the camera.
+- The other Compose tests cover: control presence + thumbnail animation target matching the bottom-left gallery button; the format cycle pill (`JPG → RAW → JPG+RAW → JPG`), long-press Capture format sheet, and lens sheet hide/reset; the always-visible shutter/ISO slider AUTO toggles; capture through the Compose shutter with cleanup; `PHOTO ↔ VIDEO` hide/restore of photo-only controls; front/back camera switch; and the pause-preview Trash/Share overlay deleting its capture.
+- Not exercised by the automated run (manual visual review still pending): HUD pill position/contrast and each HUD toggle off, hub row layout/contrast, the nested Remote control screen inside Camera controls, and the NR Mode stepper (only visible in Noise Reduction photo mode).
+- Test artifacts: `ShutterPriorityInstrumentedTest` left one new JPG per full-suite run (`IMG_20261229_143918.jpg`, `IMG_20261229_144321.jpg`, `IMG_20261229_144606.jpg`); all three were deleted and rescanned, leaving the 275 pre-existing files in `DCIM/OpenCamera` unchanged. Device state was restored afterwards (stay-awake 0, JPG format, Auto shutter + ISO, Pause preview off, Auto-level off, Timer 0, Grid none, default quick lenses, rotation settings unchanged, app force-stopped).
 
 ### Manual checks on the Edge 50 Pro
 
@@ -115,7 +110,7 @@ In `DrawPreview.updateSettings()`, the fork hides the legacy time, free-memory, 
 - Format + lens: selecting `RAW` then `0.6x` shows `RAW ONLY`, `ISO 1600 1/20s`, and `RAW`/`0.6x` highlighted; shutter capture on the ultra-wide saved `IMG_20261228_223936.dng` (26,288,356 bytes) with no JPG.
 - Video: `VIDEO` mode shows a red shutter and no photo-only pills; start/stop saved `VID_20261228_224006.mp4` (927,375 bytes); returning to `PHOTO` restored all pills and the selected lens/format.
 - Flash: tapping the flash pill cycled `Off → Auto`; the pill updated to `Auto` with the `A` flash icon and the upstream `Flash Auto` toast was shown.
-- Settings: opens the full upstream settings screen; Back returns to the Compose camera screen with state intact.
+- Settings (pre-hub pass): opened the full upstream settings screen and Back returned to the Compose camera screen. Since 2026-12-29 the Settings button and More → All settings… open the Compose settings hub; its category/Back flows are covered by `settingsHubOpensLegacyCategoriesAndReturnsToCamera` on the Edge 50 Pro.
 - Gallery: opens the system resolver (upstream `StorageUtils.openGallery()`), Back returns to the camera.
 - Back button: closes the open sheet without leaving the app.
 - Front camera: lens row hides, format pill and visible sliders remain; switching back restores the rear lens row and primary lens.
@@ -125,11 +120,11 @@ All manually captured DNG/JPG/MP4 test files were removed afterwards; only pre-e
 
 ## Limitations and follow-ups
 
-- **Compose settings hub is new and not yet verified on device:** Settings and More → **All settings…** now open a Compose hub; each category row launches the existing legacy preference sub-screen via `PreferenceSubHostFragment` (no legacy `SettingsActivity` exists in this upstream version — the root is `MyPreferenceFragment` added to `android.R.id.content`). The individual category screens are still legacy preference fragments, so the hub must be verified on the phone (category open/close, nested Remote control screen, Back handling, camera resume after closing) before merging; replacing category screens with Compose-native pages remains future work.
+- **Compose settings hub:** Settings and More → **All settings…** open a Compose hub; each category row launches the existing legacy preference sub-screen via `PreferenceSubHostFragment` (no legacy `SettingsActivity` exists in this upstream version — the root is `MyPreferenceFragment` added to `android.R.id.content`). Verified on-device 2026-12-29 by `settingsHubOpensLegacyCategoriesAndReturnsToCamera` (hub rows, hub Back, Photo category open/close with camera resume, Full settings list open/close). Not yet manually reviewed: visual layout/contrast, nested Remote control screen inside Camera controls. Replacing category screens with Compose-native pages remains future work.
 - **Quick-options parity:** the Compose More sheet covers photo modes with descriptions, timer, repeat, focus mode, NR sub-mode, grid, auto-level, and All settings. Less-used legacy popup controls (resolution/aspect stepper, ISO/white-balance shortcuts) remain available through Settings but are not in the Compose More sheet yet.
-- **Latest unreviewed-on-device additions (photo-mode descriptions, Repeat, Focus and NR sub-mode steppers, Compose HUD, Compose settings hub):** implemented and compiled locally with passing unit tests and a compiling androidTest APK; on-device verification is pending user approval before testing on the phone.
+- **2026-12-29 device pass (photo-mode descriptions, Repeat/Focus/NR sub-mode steppers, Compose HUD, Compose settings hub):** the full fork suite passed 11/11 after hardening `normalizeState()` to wait for `modern_flash`; automated coverage confirms the More-sheet descriptions/Focus row/Repeat round-trip, HUD pill existence with default preferences, and the settings hub flows. Still pending manual visual/behavior review: HUD position/contrast and each toggle off, hub visual layout, nested Remote control screen, and the NR Mode stepper (Noise Reduction mode only).
 - **Legacy PopupView:** the upstream `PopupView` is no longer opened from the camera screen, but its code and `popup_container` remain in place for upstream compatibility.
-- **Legacy viewfinder info position:** the ISO readout is still drawn at the preview's top-left by `DrawPreview`; the Compose HUD pill sits just below the top bar and uses the existing time/storage/battery/multi-camera-ID preferences. Manual visual verification of the new HUD pill is pending the next on-device pass.
+- **Legacy viewfinder info position:** the ISO readout is still drawn at the preview's top-left by `DrawPreview`; the Compose HUD pill sits just below the top bar and uses the existing time/storage/battery/multi-camera-ID preferences. The pill's existence with default HUD preferences is asserted by the instrumented test; manual visual review of its placement/contrast and of each HUD toggle being off is still pending.
 - **Pause preview Share action:** the Compose overlay invokes `clickedShare`/`shareLastImage` like the legacy button, and the instrumentation test asserts the Share button is present alongside Trash; the system share chooser itself was not exercised in automation.
 - **Hidden controllers remain in the XML layout:** `QuickLensControlView`, `CaptureFormatControlView`, and `ShutterPriorityControlView` still do useful state/controller work while hidden under the cover, and the legacy `R.id.gallery` view is still used as the animation fallback when the Compose target is unavailable. A cleanup pass can extract their state logic into non-view controllers and remove the XML views/polling from the legacy classes.
 - **Polling:** the Compose state bridge polls every 110 ms; it is cheap on the Edge 50 Pro but should become callback/StateFlow-driven as more screens are added.
