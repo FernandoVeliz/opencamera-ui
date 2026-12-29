@@ -93,7 +93,7 @@ Detailed shutter-priority design: [exposure-engine.md](exposure-engine.md).
 - Rear quick-lens support is implemented as `BackLensCatalog`, `QuickLensResolver`, `QuickLensPreferences`, and `MainActivity` methods under `com.example.opencameraui.lens`. See [lens-selection.md](lens-selection.md).
 - The fork defaults to Camera2 via `PreferenceKeys.CameraAPIPreferenceDefault`.
 - Capture formats are implemented as `CaptureFormat` plus `CaptureFormatControlView`, a visible `JPG / RAW / JPG+RAW` selector above the exposure pill. It writes upstream's `preference_raw`; `JPG ↔ RAW`-capable changes reconfigure the camera session, while `RAW ↔ JPG+RAW` changes only the save policy. See [capture-formats.md](capture-formats.md).
-- The legacy XML UI is still the main camera UI. It hosts `ShutterPriorityControlView` (Exposure pill + sheet with Auto toggles and sliders) and `CaptureFormatControlView` (format selector). The backing engine implements all four Auto/manual combinations; the exposure class name is kept from the first shutter-priority-only iteration. The Compose layer and visible quick-lens controls remain to be built.
+- The legacy XML UI is still the main camera UI. It hosts three fork controls: `QuickLensControlView` (rear `0.6x · 1x · 3x` row + assignment sheet), `CaptureFormatControlView` (`JPG / RAW / JPG+RAW` selector), and `ShutterPriorityControlView` (Exposure pill + sheet with Auto toggles and sliders). The backing engine implements all four Auto/manual combinations; the exposure class name is kept from the first shutter-priority-only iteration. The full Compose camera screen remains to be built.
 
 ## Upstream merge policy
 

@@ -52,7 +52,7 @@ A saved assignment is an ordered list of physical IDs stored per logical camera 
 - An explicitly empty list hides the quick selector without deleting the user's intent.
 - A non-empty assignment whose IDs all no longer exist falls back to the default row, so a stale setting does not leave the selector empty.
 
-The MainActivity API for the future Compose UI:
+The MainActivity API used by the visible quick-lens controls (and the future Compose screen):
 
 | Method | Purpose |
 | --- | --- |
@@ -63,14 +63,60 @@ The MainActivity API for the future Compose UI:
 | `selectBackLens(String physicalId)` | Switch directly to that rear lens (also from the front camera) |
 | `getSelectedBackLensId()` | Selected physical ID, or the primary ID while the logical camera uses auto lens selection |
 
-The assignment sheet will use `getAvailableBackQuickLenses()` as choices and `assignQuickBackLenses()` to save. Selecting a quick button calls `selectBackLens()`.
+## Visible quick-lens controls
+
+`QuickLensControlView` (`app/src/main/java/com/example/opencameraui/ui/QuickLensControlView.kt`) is placed above the format selector and exposure pill in `activity_main.xml` and attached to the preview in `MainActivity.onCreate()`.
+
+### Quick row
+
+- Translucent dark rounded pill showing one button per `getQuickBackLenses()` entry, then a divider and a teal **Edit** action. The selected lens uses the teal accent fill with dark bold text.
+- Labels and order come from `QuickLensResolver`: widest to narrowest (`0.6x`, `1x`, `3x` on the Edge 50 Pro).
+- Tapping a lens calls `selectBackLens()`. The row dims while the camera reopens and restores when the new preview starts; taps are ignored for the short transition window. A tap during a capture shows `Wait for the current capture to finish`.
+- The row is hidden in video mode, on the front camera, and until a rear lens/controller is available.
+
+### Assignment sheet
+
+Tapping **Edit** opens a translucent bottom sheet (no dim scrim or shadow) listing every available rear lens from `getAvailableBackQuickLenses()` with:
+
+- the derived zoom label (`0.6x`, `1x`, `3x`, …);
+- its role and horizontal field of view (`Ultra-wide lens · 96° view`, `Main camera · 70° view`, `Telephoto lens · 29° view`);
+- a checkbox showing whether it is in the quick row.
+
+Changes apply immediately and save through `QuickLensPreferences`:
+
+- Toggling a lens calls `assignQuickBackLenses()` with the remaining lens IDs in widest-to-narrowest order.
+- Removing the last checked lens is rejected with `Keep at least one quick lens.` so the row (and the **Edit** entry point) never disappears.
+- **Reset to all lenses** calls `resetQuickBackLenses()` and restores the default full set.
+- Hiding the lens that is currently active switches to the primary (1x) lens if it is still shown, otherwise to the widest remaining lens. This can happen immediately when the preview is ready, or as soon as the sheet is dismissed if a switch was already in progress.
+- While the sheet is open the row is hidden so it does not ghost through the translucent panel; it reappears when the sheet is dismissed. **Done**, Back, or tapping outside closes the sheet.
+
+The pure assignment rules (ordering, last-lens rule, unknown IDs, fallback choice) live in `QuickLensSelection` (`com.example.opencameraui.lens`) with 8 JVM tests in `QuickLensSelectionTest`.
 
 ## Status
 
-- Pure label/selection logic and tests are implemented and pass (12 unit tests in `QuickLensResolverTest`).
+- Pure label/selection logic and tests are implemented and pass (12 unit tests in `QuickLensResolverTest`, 8 in `QuickLensSelectionTest`).
 - The Edge 50 Pro characteristics probe confirmed the physical ID/FOV table above.
 - `LensProbeInstrumentedTest` passes on the Edge 50 Pro:
   - default quick lenses resolve to IDs `[3, 2, 5]` with labels `[0.6x, 1x, 3x]`;
   - assigning `[5, 3]` produces `[3x, 0.6x]`; an explicit empty assignment hides the selector; reset restores defaults;
   - `selectBackLens()` opens physical cameras `2`, `3`, and `5` through logical camera `0`, with previews starting successfully and `getSelectedBackLensId()` reporting the chosen lens;
   - the lens ranges reported after switching match the HAL data: physical `2` has max ISO 25500 and max exposure 252.8 ms; physical `3` and `5` have max ISO 1600 and max exposure about 250 ms.
+- `QuickLensControlInstrumentedTest` passes on the Edge 50 Pro (2026-12-28) and covers the visible controls end to end:
+  - the row becomes visible on the back camera and lists `[0.6x, 1x, 3x]` for IDs `[3, 2, 5]`;
+  - opening the sheet hides the row; hiding every non-active lens leaves only the active lens, and removing the last lens is rejected; **Reset** restores all lenses;
+  - switching to a non-primary lens through the row updates `getSelectedBackLensId()` and the highlighted button;
+  - hiding the active lens from the sheet removes it from the assignment and falls back to the primary lens (`3 → 2` observed);
+  - with a live 1/60 s shutter-priority loop, switching `1x → 0.6x → 1x` through the row re-arms and converges the loop on each lens: `0.6x` uses max ISO 1600 and active ISO 1600, returning to `1x` restores max ISO 25500;
+  - selecting `RAW` then switching `1x → 0.6x` keeps `preference_raw_only` and the selector reports effective `RAW`;
+  - switching to the front camera hides the row; returning to the back camera restores it.
+- Manual UI checks on the Edge 50 Pro:
+  - the row, selected highlight, and **Edit** action render above the format selector and exposure pill;
+  - the assignment sheet shows all three lenses with labels, roles, FOV, and checkboxes; hiding `3x` and tapping **Done** removes it from the row;
+  - after `force-stop` and relaunch, the row still showed only `0.6x` and `1x` (`quick_back_lenses_0=3<unit-separator>2`); **Reset to all lenses** restored all three and removed the saved key;
+  - the sheet is translucent with the viewfinder visible behind it and has no dim scrim.
+
+## Follow-ups
+
+- The sheet lists lenses widest to narrowest and does not offer drag-to-reorder, although `assignQuickBackLenses()` preserves custom order. A future reorder affordance can use that API without engine changes.
+- The row is intentionally hidden in video mode; lens choice there remains the legacy camera switcher.
+- A logical rear camera with only one physical lens shows a single quick button plus **Edit**; a dedicated/simplified single-lens case has not been checked on another device.

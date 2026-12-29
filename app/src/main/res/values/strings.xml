@@ -55,6 +55,23 @@
     <string name="ocui_format_cd_jpg">Save JPG only</string>
     <string name="ocui_format_cd_raw">Save RAW DNG only</string>
     <string name="ocui_format_cd_jpg_raw">Save JPG and RAW DNG</string>
+
+    <!-- Fork quick rear-lens selector -->
+    <string name="ocui_lens_edit">Edit</string>
+    <string name="ocui_lens_sheet_title">Quick lenses</string>
+    <string name="ocui_lens_sheet_subtitle">Choose which rear lenses appear above the shutter.</string>
+    <string name="ocui_lens_sheet_note">Lenses are listed widest to narrowest. Keep at least one lens on to access this panel.</string>
+    <string name="ocui_lens_sheet_reset">Reset to all lenses</string>
+    <string name="ocui_lens_keep_one">Keep at least one quick lens.</string>
+    <string name="ocui_lens_wait_capture">Wait for the current capture to finish.</string>
+    <string name="ocui_lens_role_ultrawide">Ultra-wide lens</string>
+    <string name="ocui_lens_role_primary">Main camera</string>
+    <string name="ocui_lens_role_telephoto">Telephoto lens</string>
+    <string name="ocui_lens_role_aux">Auxiliary lens</string>
+    <string name="ocui_lens_role_fov">%1$s · %2$d° view</string>
+    <string name="ocui_lens_select_cd">Select %1$s lens</string>
+    <string name="ocui_lens_included">included</string>
+    <string name="ocui_lens_not_included">not included</string>
     <string name="action_settings">Settings</string>
     <string name="action_popup">Popup settings</string>
     <string name="intro_ok">OK (This message won\'t show again)</string>
