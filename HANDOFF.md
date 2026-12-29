@@ -22,18 +22,15 @@ OpenCam UI is an independent GPLv3 Android camera app forked from Open Camera `v
 
 ## Current Git state (local, verified on device, not pushed yet)
 
-- `main` is at `d8ec9d9e` (`feat: show exposure sliders in viewfinder and polish More sheet (#16)`), matching `origin/main`.
-- Local branch **`feat/photo-mode-descriptions`** (not pushed), based on `main`, with three commits:
-  - `6c8cfbdd` — photo-mode descriptions, full-width photo-mode rows, Repeat and Focus steppers, updated Compose test assertions/docs.
-  - `2614ab0a` — NR sub-mode stepper, Compose HUD preference support (`CameraHud`), docs.
-  - `648803c5` — handoff docs.
-- Local branch **`feat/compose-settings-hub`** (not pushed; stacked on `feat/photo-mode-descriptions`), with commits:
-  - `051f159a` — Compose settings hub (`SettingsHub` in `ModernCameraScreen.kt`), `MainActivity.openSettingsSubScreen()` + `PreferenceSubHostFragment`, 29 hub strings, new instrumentation test `settingsHubOpensLegacyCategoriesAndReturnsToCamera`, docs updated.
-  - `c8b45513` — `openSettingsSubScreen()` calls `KeyguardUtils.requireKeyguard()` like `clickedSettings()` before opening the hosted category.
-  - Later commits on the branch: test hardening (`normalizeState()` waits for `modern_flash`; Compose test asserts `camera_hud` and `focus_next`), on-device results in docs, handoff updates. See `git log --oneline main..feat/compose-settings-hub`.
+- `main` is at `8716825d` (`Describe photo modes and add Repeat, Focus, NR mode and Compose HUD (#17)`), matching `origin/main`. PR #17 (photo-mode descriptions, Repeat/Focus/NR steppers, Compose HUD, handoff docs) was squash-merged and its remote branch deleted.
+- Local branch **`feat/compose-settings-hub`** (rebased onto `main` at `8716825d`; PR to be opened), with commits:
+  - `e5c2a1a4` — Compose settings hub (`SettingsHub` in `ModernCameraScreen.kt`), `MainActivity.openSettingsSubScreen()` + `PreferenceSubHostFragment`, 29 hub strings, new instrumentation test `settingsHubOpensLegacyCategoriesAndReturnsToCamera`, docs updated.
+  - `ea491e20` — `openSettingsSubScreen()` calls `KeyguardUtils.requireKeyguard()` like `clickedSettings()` before opening the hosted category.
+  - `2ae47341` — test hardening (`normalizeState()` waits for `modern_flash`; Compose test asserts `camera_hud` and `focus_next`).
+  - `39ebdff5` — on-device results in docs/handoff (plus earlier docs/handoff commits on the branch). See `git log --oneline main..feat/compose-settings-hub`.
 - **Local build (2026-12-29):** `.\gradlew.bat testDebugUnitTest assembleDebug assembleDebugAndroidTest` → `BUILD SUCCESSFUL`; **128 JVM unit tests pass** (100 fork + 28 upstream), debug app APK and androidTest APK compile.
 - **On-device verification done (2026-12-29, user approved):** debug build of `feat/compose-settings-hub` installed on the Edge 50 Pro (wireless `192.168.100.10:5555`): `ModernCameraScreenInstrumentedTest` **4/4 pass** and the full fork suite **11/11 pass** on the final run. First full-suite run had 1 transient failure (`modern_flash` race right after `normalizeState()`); fixed by waiting for `modern_flash` in `normalizeState()`. Details in `docs/compose-camera-screen.md` and `docs/testing/edge-50-pro.md`.
-- **Not yet done:** push branches to `origin`, open PR(s), wait for CI, squash merge, pull `main`. Manual visual review items still pending (HUD placement/contrast + toggles off, hub visual layout, nested Remote control screen, NR Mode stepper).
+- **PR #17 merged** (photo-mode branch; CI green, squash `8716825d`). **Not yet done for the hub branch:** push `feat/compose-settings-hub`, open PR, wait for CI, squash merge, pull `main`. Manual visual review items still pending (HUD placement/contrast + toggles off, hub visual layout, nested Remote control screen, NR Mode stepper).
 
 ## Build / environment
 
@@ -229,7 +226,7 @@ Test results XML: `app/build/outputs/androidTest-results/connected/debug/TEST-mo
 
 ## Remaining backlog (priority order)
 
-1. **Push & merge verified local branches** — device verification done 2026-12-29 (4/4 Compose, 11/11 full suite; 128 unit tests). `feat/photo-mode-descriptions` and stacked `feat/compose-settings-hub` are committed locally and not yet pushed; create PR(s), wait CI, squash merge, pull `main`.
+1. **Finish merging `feat/compose-settings-hub`** — device verification done 2026-12-29 (4/4 Compose, 11/11 full suite; 128 unit tests). PR #17 (photo-mode descriptions + Repeat/Focus/NR + HUD) is merged as `8716825d`; the hub branch is rebased on `main` and ready to push/PR/CI/squash-merge.
 2. **Compose-native Settings home** — *partly done on `feat/compose-settings-hub`*: Compose settings hub lists all categories and launches existing legacy preference screens through `PreferenceSubHostFragment`; legacy root remains reachable via `Full settings list`. Still to do (future): replace individual legacy category screens (`PreferenceSubPhoto`, `PreferenceSubVideo`, `PreferenceSubPreview`, ...) with Compose-native pages incrementally, keeping every preference reachable and preserving `preferencesListener` / `updateForSettings()` semantics.
 3. **Remaining More-sheet parity** — legacy popup still has resolution/aspect stepper, ISO and white-balance shortcut icon rows (and some focus/ISO/WB wheel UI), which are only reachable through Settings (or the hub) currently. Not started. Add resolution/aspect and ISO/WB shortcuts carefully using upstream APIs (`Preview` / controller methods) or document as intentionally Settings-only. (`PopupView.java` still has the full legacy popup: resolution at ~line 434, WB ~1049, scene mode ~1067, color effect ~1095; the Compose camera screen no longer opens it.)
 4. **Legacy controller cleanup + polling → StateFlow/callback** — hidden legacy views `ShutterPriorityControlView`, `CaptureFormatControlView`, `QuickLensControlView` still own prefs/state and poll at 150 ms under the cover; `CameraScreenBridge` polls at 110 ms. Extract pure controller/state objects, remove hidden XML views/polling where safe, or introduce StateFlow exposed from a shared controller. High refactor risk; do after UI parity.
