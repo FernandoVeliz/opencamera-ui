@@ -258,7 +258,7 @@ fun ModernCameraScreen(bridge: CameraScreenBridge) {
                     onPhotoMode = { prefValue -> bridge.setPhotoMode(prefValue) },
                     onStepTimer = { delta -> bridge.stepTimer(delta) },
                     onStepGrid = { delta -> bridge.stepGrid(delta) },
-                    onAutoStabilise = { enabled -> bridge.setAutoStabilise(enabled) },
+                    onToggleAutoStabilise = { bridge.toggleAutoStabilise() },
                     onAllSettings = {
                         sheet = CameraSheet.NONE
                         bridge.openSettings()
@@ -495,7 +495,7 @@ private fun ModeSwitch(
     ) {
         Row(
             modifier = Modifier
-                .fillMaxSize()
+                .fillMaxHeight()
                 .padding(3.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -887,7 +887,7 @@ private fun MoreSheet(
     onPhotoMode: (String) -> Unit,
     onStepTimer: (Int) -> Unit,
     onStepGrid: (Int) -> Unit,
-    onAutoStabilise: (Boolean) -> Unit,
+    onToggleAutoStabilise: () -> Unit,
     onAllSettings: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -990,7 +990,7 @@ private fun MoreSheet(
                         .fillMaxWidth()
                         .padding(top = 8.dp)
                         .clip(RoundedCornerShape(14.dp))
-                        .clickable(role = Role.Checkbox) { onAutoStabilise(!state.autoStabilise) }
+                        .clickable(role = Role.Checkbox, onClick = onToggleAutoStabilise)
                         .testTag("more_auto_level"),
                 ) {
                     Row(

@@ -262,6 +262,11 @@ class CameraScreenBridge(
         activity.getApplicationInterface().getDrawPreview().updateSettings()
     }
 
+    fun toggleAutoStabilise() {
+        val prefs = PreferenceManager.getDefaultSharedPreferences(activity)
+        setAutoStabilise(!prefs.getBoolean(PreferenceKeys.AutoStabilisePreferenceKey, false))
+    }
+
     fun selectShutter(ns: Long) {
         exposureControl.selectShutterSpeed(ns)
     }

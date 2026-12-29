@@ -285,6 +285,8 @@ class ModernCameraScreenInstrumentedTest {
             Thread.sleep(500)
 
             // Capture through the Compose shutter in JPG mode.
+            Thread.sleep(350)
+            waitEnabled("shutter")
             composeRule.onNodeWithTag("shutter").performClick()
             composeRule.waitUntil(20_000) {
                 captureFiles().minus(before).isNotEmpty()
@@ -355,6 +357,7 @@ class ModernCameraScreenInstrumentedTest {
         var created: Set<String> = emptySet()
         prefs().edit().putBoolean("preference_pause_preview", true).apply()
         try {
+            waitEnabled("shutter")
             composeRule.onNodeWithTag("shutter").performClick()
             composeRule.waitUntil(20_000) { activity.getPreview().isPreviewPaused() }
             waitNode("pause_trash")
