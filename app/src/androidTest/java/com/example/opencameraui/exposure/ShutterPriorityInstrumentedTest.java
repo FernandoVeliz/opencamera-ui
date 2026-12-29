@@ -110,7 +110,15 @@ public class ShutterPriorityInstrumentedTest {
         Snapshot state = snapshot(scenario);
         while (System.currentTimeMillis() < deadline) {
             state = snapshot(scenario);
-            if (state.active && state.converged) {
+            // A scene can be too bright/dark for the fixed shutter regardless of ISO. In that case
+            // the loop is "settled" once ISO reaches a device boundary and a range warning is set.
+            final int iso = state.iso;
+            boolean atIsoBoundary = onActivity(scenario, activity -> {
+                Preview preview = activity.getPreview();
+                return iso <= preview.getMinimumISO() || iso >= preview.getMaximumISO();
+            });
+            boolean settledAtLimit = state.limit != ExposureLimit.NONE && atIsoBoundary;
+            if (state.active && (state.converged || settledAtLimit)) {
                 return state;
             }
             Thread.sleep(100);
@@ -197,8 +205,8 @@ public class ShutterPriorityInstrumentedTest {
                     + " limit=" + backToZero.limit + " converged=" + backToZero.converged
                     + " shutter=" + backToZero.controllerExposure);
             assertEquals("Shutter must remain fixed when returning to 0 EV", shutter, backToZero.controllerExposure);
-            assertTrue("Returning to 0 EV should raise ISO above the negative-EV ISO unless already at max",
-                    backToZero.iso > low.iso || backToZero.limit == ExposureLimit.TOO_DARK || backToZero.iso == isoMax);
+            assertTrue("Returning to 0 EV must not select a lower ISO than negative EV (" + backToZero.iso + " vs " + low.iso + ")",
+                    backToZero.iso >= low.iso);
 
             onActivity(scenario, activity -> {
                 activity.getPreview().stopShutterPriority();

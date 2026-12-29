@@ -644,14 +644,14 @@ class ShutterPriorityControlView @JvmOverloads constructor(
         shutterSeekBar?.let { bar ->
             bar.max = (shutterOptions.size - 1).coerceAtLeast(0)
             bar.progress = shutterIndex
-            bar.isEnabled = !state.autoShutter
-            bar.alpha = if (state.autoShutter) 0.35f else 1f
+            // Keep the slider touchable in Auto: the first drag takes manual control. It is dimmed
+            // and its thumb tracks the live automatic value until then.
+            bar.alpha = if (state.autoShutter) 0.55f else 1f
         }
         isoSeekBar?.let { bar ->
             bar.max = (isoOptions.size - 1).coerceAtLeast(0)
             bar.progress = isoIndex
-            bar.isEnabled = !state.autoIso
-            bar.alpha = if (state.autoIso) 0.35f else 1f
+            bar.alpha = if (state.autoIso) 0.55f else 1f
         }
         suppressSliderCallbacks = false
 
