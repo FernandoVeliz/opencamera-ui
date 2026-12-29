@@ -92,11 +92,19 @@ The five `Visible control` passes below belong to the first pill + preset-button
 | Exposure | Still capture freezes ISO and resumes loop | Pass (2026-12-28, ISO 25500 and shutter 99,765,336 ns held; loop resumed) |
 | Exposure | Saved capture EXIF matches held shutter/ISO | Pass (ExposureTime 0.099765336 s, ISO 25500, main f/1.4 lens) |
 | Exposure | ISO min/max warnings appear at limits | In progress (observed TOO_DARK while tuning; dedicated limit test pending) |
-| Exposure | Lens switch updates ranges and re-seeds ISO | In progress (per-lens ranges confirmed; explicit SP convergence after switch pending) |
+| Exposure | Lens switch updates ranges and re-seeds ISO | Pass (2026-12-28, `QuickLensControlInstrumentedTest`: 1/60 s shutter priority switched `1x → 0.6x → 1x`; 0.6x used max ISO 1600, primary returned to max 25500) |
+| Exposure | Format switch JPG↔RAW under a live shutter-priority loop re-arms the loop and survives capture | Pass (2026-12-28, `CaptureFormatControlInstrumentedTest.formatSwitchDuringShutterPriorityReappliesLoop`; manual DNG+JPG captures with no crash; UI showed `1/60s · ISO 6400 · Ready`; see `docs/exposure-engine.md`) |
 | Exposure | Unsupported camera disables manual modes cleanly | Not run (front camera is manual/RAW-capable; an unsupported logical-only device is still needed) |
 | Lens | Default quick labels are 0.6x, 1x, 3x from physical IDs 3, 2, 5 | Pass (unit + on-device `LensProbeInstrumentedTest`) |
 | Lens | Assignment subset/order/empty/reset works | Pass (`[3,2,5]` → assign `[5,3]` → empty → reset `[3,2,5]`) |
 | Lens | Selecting 0.6x, 1x, 3x opens physical cameras 3, 2, 5 | Pass (`selectBackLens` opened `2`, `3`, `5` through logical camera `0`) |
+| Lens | Visible quick row shows `0.6x · 1x · 3x` above the format/exposure controls on the back camera | Pass (manual screenshots + `QuickLensControlInstrumentedTest`; `[3, 2, 5]` IDs) |
+| Lens | Tapping a quick lens switches physical lens and highlights the selection | Pass (`QuickLensControlInstrumentedTest`: 1x → 0.6x via row; selected ID and highlight follow; row dims while reopening) |
+| Lens | Quick lens sheet hides row while open, toggles lenses, keeps at least one, and Reset restores all | Pass (instrumented: non-active lenses hidden, last-lens removal rejected, Reset restored `[3,2,5]`; manual sheet screenshot check) |
+| Lens | Hiding the active lens falls back to primary (or widest remaining) | Pass (`QuickLensControlInstrumentedTest`: hide active 0.6x → fallback to primary 1x; unit `QuickLensSelectionTest`) |
+| Lens | Quick lens assignment persists across app restart | Pass (manual: hid 3x → `quick_back_lenses_0=3\x1f2`; force-stop + relaunch still showed 0.6x/1x; Reset removed key) |
+| Lens | Front camera hides the rear-lens row; returning to back restores it | Pass (`QuickLensControlInstrumentedTest`) |
+| Lens | Lens switch under live shutter priority re-arms and re-clamps the loop | Pass (1/60 s SP switched 1x → 0.6x → 1x; 0.6x converged at ISO 1600 max, primary max 25500) |
 | Visible control | Pill shows Auto / Shutter priority with live ISO and opens the sheet | Pass (manual UI check + `ShutterPriorityControlInstrumentedTest`) |
 | Visible control | Selecting 1/60s activates shutter priority; camera and controller agree on shutter | Pass (instrumented smoke test: shutter 16,666,667 ns, ISO 2563, error −0.003 EV, converged) |
 | Visible control | Selecting a preset and switching Auto <-> Shutter priority works from the sheet | Pass (manual UI: 1/125s selected, warning and ready states observed; Auto restored native AE) |
@@ -120,7 +128,7 @@ The five `Visible control` passes below belong to the first pill + preset-button
 | Format | DNG opens in an external raw editor | In progress (valid DNG signature/size verified; external editor import not yet recorded) |
 | Format | RAW-only has a usable thumbnail in the app/gallery | Not run |
 | Format | Front, ultrawide, telephoto each honour their RAW capability | Not run (HAL survey reports RAW for every lens; capture matrix pending) |
-| Format | Format selection survives camera switch or falls back clearly | In progress (preference mapping and fallback unit-tested + `isRawOnly` guard added; device lens-switch check pending) |
+| Format | Format selection survives camera switch or falls back clearly | Pass (`QuickLensControlInstrumentedTest`: RAW-only persisted through 1x → 0.6x switch and selector stayed RAW; `CaptureFormat.effective()` fallback and `isRawOnly` guard unit/code covered) |
 | Regression | HDR, burst, video, panorama still work in JPG mode | Not run |
 | Regression | Advanced settings remain reachable | Not run |
 
