@@ -16,7 +16,8 @@ Early development. The app builds with the placeholder identity. The camera scre
 - **Top bar (all controls 40 dp tall):** live **flash** pill, `PHOTO / VIDEO` mode switch with the capture-format pill beside it in Photo mode, **More** (Compose quick-options sheet: photo modes, timer, grid, auto-level, and **All settings…**), and **Settings** (opens the full legacy settings screen).
 - **Quick lenses:** a `0.6x · 1x · 3x` row above the other controls when a rear camera is active. Labels come from each lens's field of view, and **Edit** opens a sheet to assign which physical rear lenses appear (widest to narrowest, at least one kept).
 - **Capture format:** a pill next to the `PHOTO / VIDEO` switch (`JPG ›`, `RAW ›`, `JPG+RAW ›`) visible in Photo mode. Tap to cycle the three formats; hold to open a dialog with the three options. It stays visible while lenses reconfigure.
-- **Exposure:** a pill and translucent bottom sheet where shutter speed and ISO each have an **Auto** toggle and a one-third-stop slider, giving Auto/Auto native AE, manual shutter + auto ISO (shutter priority), auto shutter + manual ISO (ISO priority), and full manual.
+- **More:** a more transparent quick-options sheet (photo modes, Timer, Grid, 40 dp Auto-level row, and **All settings…**).
+- **Exposure:** always-visible translucent shutter-speed and ISO sliders in the viewfinder, with a compact **AUTO** button next to each slider and no explanatory copy. Value labels read `S Auto`, `1/60s`, `ISO Auto`, `ISO 400`, etc.; warnings appear only when a range limit is hit. Four programs still work: Auto/Auto native AE, manual shutter + auto ISO (shutter priority), auto shutter + manual ISO (ISO priority), and full manual.
 - **Capture bar:** gallery thumbnail, shutter (photo / video record / stop), and camera switch. Saved-media thumbnails animate into the bottom-left gallery button. With Pause preview enabled, Compose trash/share actions appear over the paused image. Viewfinder gestures (tap to focus, pinch zoom) stay on the real preview under the overlay.
 
 Advanced features remain reachable through **More** and **Settings**. The redesigned settings home and Compose-native replacements for the remaining legacy panels are still future work.
@@ -32,12 +33,12 @@ Advanced features remain reachable through **More** and **Settings**. The redesi
 - [x] Camera2 enabled by default in the fork
 - [x] Rear lens catalog, field-of-view labels, assignable quick-lens preferences, and selection API
 - [x] On-device quick-lens switching verified for physical lenses 2, 3, and 5 (0.6x, 1x, 3x)
-- [x] Visible Exposure pill and sheet with independent Auto toggles and third-stop slider scales for shutter speed and ISO
+- [x] Always-visible Compose shutter and ISO sliders with compact AUTO buttons; legacy Exposure pill/sheet retired on the camera screen
 - [x] Engine support for shutter priority (auto ISO), ISO priority (auto shutter), and full manual exposure, with persisted selections
 - [x] On-device validation of the slider UI, shutter priority, ISO priority, full manual, Auto toggles, and preference migration on the Edge 50 Pro
 - [x] Visible JPG / RAW / JPG+RAW selector; JPG-only, DNG-only, and paired JPG+DNG captures verified on the Edge 50 Pro
 - [x] Visible rear quick-lens row (`0.6x · 1x · 3x` + `Edit`) with assignment sheet, active-lens fallback, restart persistence, and live exposure-loop compatibility
-- [x] Modern Compose camera screen with flash, photo/video mode, shutter, gallery, camera switch, quick lenses, capture format, exposure sheet, and reachable advanced options
+- [x] Modern Compose camera screen with flash, photo/video mode, shutter, gallery, camera switch, quick lenses, capture format, always-visible exposure sliders, and reachable advanced options
 - [ ] Compose-native advanced settings home
 
 See [docs/architecture.md](docs/architecture.md), [docs/compose-camera-screen.md](docs/compose-camera-screen.md), [docs/exposure-engine.md](docs/exposure-engine.md), [docs/capture-formats.md](docs/capture-formats.md), and [docs/lens-selection.md](docs/lens-selection.md) for the technical plan and current status.

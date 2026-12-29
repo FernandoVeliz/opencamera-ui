@@ -60,6 +60,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -86,7 +87,7 @@ import net.sourceforge.opencamera.R
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-private enum class CameraSheet { NONE, EXPOSURE, LENSES, FORMAT, MORE }
+private enum class CameraSheet { NONE, LENSES, FORMAT, MORE }
 
 /**
  * Modern Compose camera screen laid over the existing Open Camera preview.
@@ -123,7 +124,6 @@ fun ModernCameraScreen(bridge: CameraScreenBridge) {
 
         // Close a sheet automatically if its controls are no longer valid (front camera, video).
         if (sheet == CameraSheet.LENSES && state.selectedLensId == null) sheet = CameraSheet.NONE
-        if (sheet == CameraSheet.EXPOSURE && state.exposure == null) sheet = CameraSheet.NONE
 
         BackHandler(enabled = sheet != CameraSheet.NONE) { sheet = CameraSheet.NONE }
 
@@ -203,14 +203,14 @@ fun ModernCameraScreen(bridge: CameraScreenBridge) {
 
                     val exposure = current.exposure
                     if (!current.isVideo && exposure != null) {
-                        ExposurePill(
+                        ExposureSlidersPanel(
                             snapshot = exposure,
-                            onClick = {
-                                if (current.popupOpen) bridge.closePopup()
-                                sheet = CameraSheet.EXPOSURE
-                            },
+                            onToggleShutterAuto = { bridge.toggleShutterAuto() },
+                            onToggleIsoAuto = { bridge.toggleIsoAuto() },
+                            onSelectShutter = { ns -> bridge.selectShutter(ns) },
+                            onSelectIso = { iso -> bridge.selectIso(iso) },
                         )
-                        Spacer(Modifier.height(14.dp))
+                        Spacer(Modifier.height(10.dp))
                     } else {
                         Spacer(Modifier.height(6.dp))
                     }
@@ -230,14 +230,6 @@ fun ModernCameraScreen(bridge: CameraScreenBridge) {
 
             // Sheets -----------------------------------------------------------------
             when (sheet) {
-                CameraSheet.EXPOSURE -> ExposureSheet(
-                    snapshot = current.exposure ?: ExposureUiSnapshot.UNAVAILABLE,
-                    onDismiss = { sheet = CameraSheet.NONE },
-                    onToggleShutterAuto = { bridge.toggleShutterAuto() },
-                    onToggleIsoAuto = { bridge.toggleIsoAuto() },
-                    onSelectShutter = { ns -> bridge.selectShutter(ns) },
-                    onSelectIso = { iso -> bridge.selectIso(iso) },
-                )
                 CameraSheet.LENSES -> LensSheet(
                     lenses = current.availableLenses,
                     includedIds = current.quickLenses.map { it.physicalId }.toSet(),
@@ -892,7 +884,7 @@ private fun MoreSheet(
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
-    SheetPanel(onDismiss = onDismiss) {
+    SheetPanel(onDismiss = onDismiss, color = OcMoreSheetSurface) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -983,18 +975,23 @@ private fun MoreSheet(
             )
 
             if (state.supportsAutoStabilise) {
+                val checked = state.autoStabilise
                 Surface(
                     shape = RoundedCornerShape(14.dp),
                     color = OcRaised,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = 8.dp)
+                        .height(40.dp)
                         .clip(RoundedCornerShape(14.dp))
                         .clickable(role = Role.Checkbox, onClick = onToggleAutoStabilise)
+                        .semantics { this.selected = checked }
                         .testTag("more_auto_level"),
                 ) {
                     Row(
-                        modifier = Modifier.padding(start = 14.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(start = 14.dp, end = 14.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
@@ -1004,15 +1001,27 @@ private fun MoreSheet(
                             fontWeight = FontWeight.Medium,
                             modifier = Modifier.weight(1f),
                         )
-                        Checkbox(
-                            checked = state.autoStabilise,
-                            onCheckedChange = null,
-                            colors = CheckboxDefaults.colors(
-                                checkedColor = OcAccent,
-                                checkmarkColor = OcOnAccent,
-                                uncheckedColor = OcTextSecondary,
-                            ),
-                        )
+                        Box(
+                            modifier = Modifier
+                                .size(20.dp)
+                                .clip(RoundedCornerShape(5.dp))
+                                .background(if (checked) OcAccent else Color.Transparent)
+                                .border(
+                                    width = 1.5.dp,
+                                    color = if (checked) OcAccent else OcTextSecondary,
+                                    shape = RoundedCornerShape(5.dp),
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (checked) {
+                                Text(
+                                    text = "✓",
+                                    color = OcOnAccent,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -1067,10 +1076,10 @@ private fun MoreStepperRow(
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = OcRaised,
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth().height(40.dp),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+            modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
@@ -1117,7 +1126,7 @@ private fun StepperButton(
 ) {
     Box(
         modifier = Modifier
-            .size(34.dp)
+            .size(32.dp)
             .clip(CircleShape)
             .background(OcBarSurface)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
@@ -1214,69 +1223,135 @@ private fun PausedPreviewOverlay(
 }
 
 @Composable
-private fun ExposurePill(
+private fun ExposureSlidersPanel(
     snapshot: ExposureUiSnapshot,
-    onClick: () -> Unit,
+    onToggleShutterAuto: () -> Unit,
+    onToggleIsoAuto: () -> Unit,
+    onSelectShutter: (Long) -> Unit,
+    onSelectIso: (Int) -> Unit,
 ) {
     val context = LocalContext.current
+    val warning = snapshot.statusColor == OcWarning.toArgb()
     Surface(
         modifier = Modifier
-            .widthIn(min = 190.dp, max = 320.dp)
-            .clip(RoundedCornerShape(26.dp))
-            .clickable(role = Role.Button, onClick = onClick)
-            .semantics {
-                contentDescription = context.getString(
-                    R.string.ocui_exposure_open_cd,
-                    snapshot.title,
-                    snapshot.pillStatus,
-                )
-            }
-            .testTag("exposure_pill"),
-        shape = RoundedCornerShape(26.dp),
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp)
+            .testTag("exposure_panel"),
+        shape = RoundedCornerShape(22.dp),
         color = Color(0xDA12161C),
         border = BorderStroke(1.dp, OcStroke),
     ) {
-        Row(
-            modifier = Modifier.padding(start = 8.dp, top = 7.dp, end = 12.dp, bottom = 7.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(34.dp)
-                    .clip(CircleShape)
-                    .background(if (snapshot.accent) OcAccent else OcRaised),
-                contentAlignment = Alignment.Center,
-            ) {
+        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)) {
+            ExposureSliderRow(
+                value = if (snapshot.autoShutter) {
+                    context.getString(R.string.ocui_exposure_shutter_auto_value)
+                } else {
+                    snapshot.shutterValueLabel
+                },
+                auto = snapshot.autoShutter,
+                index = snapshot.shutterIndex,
+                count = snapshot.shutterOptions.size,
+                sliderDescription = context.getString(R.string.ocui_exposure_shutter_section),
+                autoDescription = context.getString(R.string.ocui_exposure_auto_shutter_cd),
+                onToggleAuto = onToggleShutterAuto,
+                onIndexSelected = { idx ->
+                    snapshot.shutterOptions.getOrNull(idx)?.let { option -> onSelectShutter(option.nanoseconds) }
+                },
+                autoTag = "shutter_auto",
+                sliderTag = "shutter_slider",
+            )
+            ExposureSliderRow(
+                value = if (snapshot.autoIso) {
+                    context.getString(R.string.ocui_exposure_iso_auto_value)
+                } else {
+                    snapshot.isoValueLabel
+                },
+                auto = snapshot.autoIso,
+                index = snapshot.isoIndex,
+                count = snapshot.isoOptions.size,
+                sliderDescription = context.getString(R.string.ocui_exposure_iso_section),
+                autoDescription = context.getString(R.string.ocui_exposure_auto_iso_cd),
+                onToggleAuto = onToggleIsoAuto,
+                onIndexSelected = { idx ->
+                    snapshot.isoOptions.getOrNull(idx)?.let { option -> onSelectIso(option.value) }
+                },
+                autoTag = "iso_auto",
+                sliderTag = "iso_slider",
+            )
+            if (warning && snapshot.panelStatus.isNotEmpty()) {
                 Text(
-                    text = snapshot.badge,
-                    color = if (snapshot.accent) OcOnAccent else OcTextPrimary,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold,
-                )
-            }
-            Spacer(Modifier.width(10.dp))
-            Column(modifier = Modifier.weight(1f, fill = false)) {
-                Text(
-                    text = snapshot.title,
-                    color = OcTextPrimary,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = snapshot.pillStatus,
+                    text = snapshot.panelStatus,
                     color = Color(snapshot.statusColor),
-                    fontSize = 11.5.sp,
-                    maxLines = 1,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Medium,
+                    lineHeight = 13.sp,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 1.dp, bottom = 3.dp),
                 )
             }
-            Spacer(Modifier.width(8.dp))
+        }
+    }
+}
+
+@Composable
+private fun ExposureSliderRow(
+    value: String,
+    auto: Boolean,
+    index: Int,
+    count: Int,
+    sliderDescription: String,
+    autoDescription: String,
+    onToggleAuto: () -> Unit,
+    onIndexSelected: (Int) -> Unit,
+    autoTag: String,
+    sliderTag: String,
+) {
+    val context = LocalContext.current
+    Row(
+        modifier = Modifier.fillMaxWidth().height(34.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = value,
+            color = if (auto) OcTextSecondary else OcTextPrimary,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.width(72.dp),
+        )
+        Spacer(Modifier.width(4.dp))
+        SteppedSlider(
+            index = index,
+            count = count,
+            dimmed = auto,
+            contentDescription = sliderDescription,
+            onIndexSelected = onIndexSelected,
+            testTag = sliderTag,
+            heightDp = 30,
+            modifier = Modifier.weight(1f),
+        )
+        Spacer(Modifier.width(4.dp))
+        Box(
+            modifier = Modifier
+                .height(26.dp)
+                .widthIn(min = 44.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(if (auto) OcAccent else OcRaised)
+                .clickable(role = Role.Button, onClick = onToggleAuto)
+                .semantics { contentDescription = autoDescription }
+                .testTag(autoTag)
+                .padding(horizontal = 6.dp),
+            contentAlignment = Alignment.Center,
+        ) {
             Text(
-                text = "▾",
-                color = OcTextSecondary,
-                fontSize = 14.sp,
+                text = context.getString(R.string.ocui_exposure_auto_toggle),
+                color = if (auto) OcOnAccent else OcTextSecondary,
+                fontSize = 9.sp,
+                fontWeight = if (auto) FontWeight.Bold else FontWeight.Normal,
+                letterSpacing = 0.4.sp,
+                maxLines = 1,
             )
         }
     }
@@ -1288,6 +1363,7 @@ private fun ExposurePill(
 private fun SheetPanel(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    color: Color = OcSheetSurface,
     content: @Composable () -> Unit,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
@@ -1307,7 +1383,7 @@ private fun SheetPanel(
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth(),
             shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-            color = OcSheetSurface,
+            color = color,
             content = content,
         )
     }
@@ -1358,169 +1434,6 @@ private fun SheetHandle() {
 }
 
 @Composable
-private fun ExposureSheet(
-    snapshot: ExposureUiSnapshot,
-    onDismiss: () -> Unit,
-    onToggleShutterAuto: () -> Unit,
-    onToggleIsoAuto: () -> Unit,
-    onSelectShutter: (Long) -> Unit,
-    onSelectIso: (Int) -> Unit,
-) {
-    val context = LocalContext.current
-    SheetPanel(onDismiss = onDismiss) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .verticalScroll(rememberScrollState())
-                .padding(start = 20.dp, end = 20.dp, bottom = 26.dp)
-                .testTag("exposure_sheet"),
-        ) {
-            SheetHandle()
-            SheetHeader(
-                title = context.getString(R.string.ocui_exposure_panel_title),
-                onDone = onDismiss,
-            )
-            Text(
-                text = context.getString(R.string.ocui_modern_exposure_subtitle),
-                color = OcTextSecondary,
-                fontSize = 13.sp,
-                modifier = Modifier.padding(top = 4.dp),
-            )
-
-            if (!snapshot.available) {
-                Text(
-                    text = context.getString(R.string.ocui_modern_camera_starting),
-                    color = OcTextSecondary,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(top = 22.dp),
-                )
-                return@Column
-            }
-
-            // Shutter speed section
-            Spacer(Modifier.height(18.dp))
-            ControlHeader(
-                section = context.getString(R.string.ocui_exposure_shutter_section),
-                value = snapshot.shutterValueLabel,
-                auto = snapshot.autoShutter,
-                onToggleAuto = onToggleShutterAuto,
-                testTag = "shutter_auto",
-            )
-            SteppedSlider(
-                index = snapshot.shutterIndex,
-                count = snapshot.shutterOptions.size,
-                dimmed = snapshot.autoShutter,
-                contentDescription = context.getString(R.string.ocui_exposure_shutter_section),
-                onIndexSelected = { idx ->
-                    snapshot.shutterOptions.getOrNull(idx)?.let { option -> onSelectShutter(option.nanoseconds) }
-                },
-                testTag = "shutter_slider",
-            )
-            RangeLabels(
-                min = snapshot.shutterOptions.firstOrNull()?.label.orEmpty(),
-                max = snapshot.shutterOptions.lastOrNull()?.label.orEmpty(),
-            )
-
-            // ISO section
-            Spacer(Modifier.height(14.dp))
-            ControlHeader(
-                section = context.getString(R.string.ocui_exposure_iso_section),
-                value = snapshot.isoValueLabel,
-                auto = snapshot.autoIso,
-                onToggleAuto = onToggleIsoAuto,
-                testTag = "iso_auto",
-            )
-            SteppedSlider(
-                index = snapshot.isoIndex,
-                count = snapshot.isoOptions.size,
-                dimmed = snapshot.autoIso,
-                contentDescription = context.getString(R.string.ocui_exposure_iso_section),
-                onIndexSelected = { idx ->
-                    snapshot.isoOptions.getOrNull(idx)?.let { option -> onSelectIso(option.value) }
-                },
-                testTag = "iso_slider",
-            )
-            RangeLabels(
-                min = snapshot.isoOptions.firstOrNull()?.label.orEmpty(),
-                max = snapshot.isoOptions.lastOrNull()?.label.orEmpty(),
-            )
-
-            Text(
-                text = snapshot.panelStatus,
-                color = Color(snapshot.statusColor),
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Bold,
-                lineHeight = 20.sp,
-                modifier = Modifier.padding(top = 16.dp),
-            )
-            Text(
-                text = context.getString(R.string.ocui_modern_exposure_note),
-                color = OcTextSecondary,
-                fontSize = 12.sp,
-                lineHeight = 16.sp,
-                modifier = Modifier.padding(top = 6.dp),
-            )
-        }
-    }
-}
-
-@Composable
-private fun ControlHeader(
-    section: String,
-    value: String,
-    auto: Boolean,
-    onToggleAuto: () -> Unit,
-    testTag: String,
-) {
-    val context = LocalContext.current
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = section,
-            color = OcTextSecondary,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 1.1.sp,
-            modifier = Modifier.weight(1f),
-        )
-        Text(
-            text = value,
-            color = OcTextPrimary,
-            fontSize = 15.sp,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1,
-            modifier = Modifier.padding(end = 10.dp),
-        )
-        Box(
-            modifier = Modifier
-                .height(34.dp)
-                .widthIn(min = 62.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(if (auto) OcAccent else OcRaised)
-                .clickable(role = Role.Button, onClick = onToggleAuto)
-                .semantics {
-                    contentDescription = "${context.getString(R.string.ocui_exposure_auto_toggle)} $section"
-                }
-                .testTag(testTag)
-                .padding(horizontal = 10.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = context.getString(R.string.ocui_exposure_auto_toggle),
-                color = if (auto) OcOnAccent else OcTextSecondary,
-                fontSize = 11.sp,
-                fontWeight = if (auto) FontWeight.Bold else FontWeight.Normal,
-                maxLines = 1,
-            )
-        }
-    }
-}
-
-@Composable
 private fun SteppedSlider(
     index: Int,
     count: Int,
@@ -1528,6 +1441,8 @@ private fun SteppedSlider(
     contentDescription: String,
     onIndexSelected: (Int) -> Unit,
     testTag: String,
+    modifier: Modifier = Modifier,
+    heightDp: Int = 42,
 ) {
     if (count <= 1) return
     var thumb by remember { mutableFloatStateOf(index.toFloat()) }
@@ -1542,9 +1457,8 @@ private fun SteppedSlider(
         }
     }
     Canvas(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(42.dp)
+        modifier = modifier
+            .height(heightDp.dp)
             .alpha(if (dimmed) 0.58f else 1f)
             .pointerInput(count) {
                 fun selectAt(x: Float) {
