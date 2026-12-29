@@ -1,0 +1,277 @@
+package com.example.opencameraui.exposure
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import kotlin.math.abs
+import kotlin.math.pow
+
+class ShutterPriorityIsoControllerTest {
+    private data class SimulationResult(
+        val iso: Int,
+        val decisions: List<IsoDecision>,
+    )
+
+    /**
+     * Simulates a camera whose measured luminance is linear in ISO: at ISO 100 the meter reads
+     * [sceneLuma]. Values are clipped to the preview's measurable range.
+     */
+    private fun simulate(
+        sceneLuma: Double,
+        startIso: Int,
+        isoMin: Int = 100,
+        isoMax: Int = 25500,
+        ev: Double = 0.0,
+        samples: Int = 60,
+        controller: ShutterPriorityIsoController = ShutterPriorityIsoController(),
+    ): SimulationResult {
+        var iso = startIso
+        val decisions = ArrayList<IsoDecision>(samples)
+        repeat(samples) {
+            val measured = (sceneLuma * iso / 100.0).coerceIn(1.0e-4, 1.0)
+            val decision = controller.update(measured, iso, isoMin, isoMax, ev)
+            decisions += decision
+            iso = decision.iso
+        }
+        return SimulationResult(iso, decisions)
+    }
+
+    @Test
+    fun firstDarkSampleRaisesIsoButRespectsMaximumStep() {
+        val controller = ShutterPriorityIsoController()
+
+        val decision = controller.update(
+            measuredLuma = 0.045, // 2 stops darker than the 0.18 target
+            currentIso = 100,
+            isoMin = 100,
+            isoMax = 25500,
+        )
+
+        assertTrue(decision.applied)
+        assertEquals(252, decision.iso) // correction capped at +1.25 EV, rounded to the 1/3-stop grid
+        assertEquals(2.0, decision.errorEv, 1.0e-9)
+        assertFalse(decision.converged)
+        assertEquals(ExposureLimit.NONE, decision.limit)
+    }
+
+    @Test
+    fun convergesFromDarkSceneAndThenStaysStable() {
+        val result = simulate(sceneLuma = 0.02, startIso = 100)
+
+        assertEquals(800, result.iso)
+        assertTrue(result.decisions.last().converged)
+        val tail = result.decisions.takeLast(20)
+        assertTrue("ISO must not move once settled", tail.none { it.applied })
+        assertTrue(tail.all { abs(it.errorEv) <= ShutterPriorityIsoController.DEFAULT_SETTLED_EV })
+    }
+
+    @Test
+    fun convergesDownwardFromBrightStartAndStaysStable() {
+        val result = simulate(sceneLuma = 0.09, startIso = 3200)
+
+        assertEquals(200, result.iso)
+        assertTrue(result.decisions.last().converged)
+        val tail = result.decisions.takeLast(20)
+        assertTrue("ISO must not move once settled", tail.none { it.applied })
+        assertTrue(tail.all { abs(it.errorEv) <= ShutterPriorityIsoController.DEFAULT_SETTLED_EV })
+    }
+
+    @Test
+    fun positiveEvRaisesTheTargetAndSelectedIso() {
+        val decision = ShutterPriorityIsoController().update(
+            measuredLuma = 0.18,
+            currentIso = 200,
+            isoMin = 100,
+            isoMax = 25500,
+            ev = 1.0,
+        )
+
+        assertEquals(0.36, decision.targetLuma, 1.0e-9)
+        assertEquals(1.0, decision.errorEv, 1.0e-9)
+        assertTrue(decision.applied)
+        assertEquals(317, decision.iso)
+    }
+
+    @Test
+    fun negativeEvLowersTheTargetAndSelectedIso() {
+        val decision = ShutterPriorityIsoController().update(
+            measuredLuma = 0.18,
+            currentIso = 400,
+            isoMin = 100,
+            isoMax = 25500,
+            ev = -1.0,
+        )
+
+        assertEquals(0.09, decision.targetLuma, 1.0e-9)
+        assertEquals(-1.0, decision.errorEv, 1.0e-9)
+        assertTrue(decision.applied)
+        assertEquals(252, decision.iso)
+    }
+
+    @Test
+    fun smallErrorsInsideDeadbandDoNotChangeIso() {
+        val controller = ShutterPriorityIsoController()
+        val measured = 0.18 / 2.0.pow(0.09) // +0.09 EV error, inside the 0.10 EV deadband
+
+        val decision = controller.update(measured, currentIso = 400, isoMin = 100, isoMax = 25500)
+
+        assertFalse(decision.applied)
+        assertEquals(400, decision.iso)
+        assertEquals(0.09, decision.errorEv, 1.0e-9)
+    }
+
+    @Test
+    fun isoChangesAreRateLimitedButFirstSampleAppliesImmediately() {
+        val controller = ShutterPriorityIsoController()
+
+        val first = controller.update(0.045, currentIso = 100, isoMin = 100, isoMax = 25500)
+        val second = controller.update(0.045, currentIso = 100, isoMin = 100, isoMax = 25500)
+        val third = controller.update(0.045, currentIso = 100, isoMin = 100, isoMax = 25500)
+
+        assertTrue(first.applied)
+        assertFalse(second.applied)
+        assertEquals(100, second.iso)
+        assertTrue(third.applied)
+        assertEquals(252, third.iso)
+    }
+
+    @Test
+    fun resetMakesNextValidSampleEligibleImmediately() {
+        val controller = ShutterPriorityIsoController()
+        controller.update(0.045, currentIso = 100, isoMin = 100, isoMax = 25500)
+
+        val skipped = controller.update(0.045, currentIso = 100, isoMin = 100, isoMax = 25500)
+        assertFalse(skipped.applied)
+
+        controller.reset()
+        val afterReset = controller.update(0.045, currentIso = 100, isoMin = 100, isoMax = 25500)
+        assertTrue(afterReset.applied)
+        assertEquals(252, afterReset.iso)
+    }
+
+    @Test
+    fun quantizesIsoToThirdStopGrid() {
+        val controller = ShutterPriorityIsoController(updateEveryNSamples = 1)
+
+        val decision = controller.update(
+            measuredLuma = 0.18 / 2.0.pow(0.4), // +0.4 EV error
+            currentIso = 100,
+            isoMin = 100,
+            isoMax = 25500,
+        )
+
+        // 0.4 EV * 0.7 gain = 0.28 EV correction -> 121.4, nearest step on the 1/3-stop grid is 126.
+        assertTrue(decision.applied)
+        assertEquals(126, decision.iso)
+    }
+
+    @Test
+    fun holdsAtMaximumIsoAndReportsTooDark() {
+        val controller = ShutterPriorityIsoController(updateEveryNSamples = 1)
+
+        val decision = controller.update(
+            measuredLuma = 0.045, // 2 stops too dark even at the maximum ISO
+            currentIso = 25500,
+            isoMin = 100,
+            isoMax = 25500,
+        )
+
+        assertFalse(decision.applied)
+        assertEquals(25500, decision.iso)
+        assertEquals(ExposureLimit.TOO_DARK, decision.limit)
+        assertFalse(decision.converged)
+    }
+
+    @Test
+    fun holdsAtMinimumIsoAndReportsTooBright() {
+        val controller = ShutterPriorityIsoController(updateEveryNSamples = 1)
+
+        val decision = controller.update(
+            measuredLuma = 0.72, // 2 stops too bright even at the minimum ISO
+            currentIso = 100,
+            isoMin = 100,
+            isoMax = 25500,
+        )
+
+        assertFalse(decision.applied)
+        assertEquals(100, decision.iso)
+        assertEquals(ExposureLimit.TOO_BRIGHT, decision.limit)
+        assertFalse(decision.converged)
+    }
+
+    @Test
+    fun limitWarningRequiresBothRangeOverflowAndErrorThreshold() {
+        val controller = ShutterPriorityIsoController(updateEveryNSamples = 1)
+
+        val justOverRange = controller.update(
+            measuredLuma = 0.18 / 2.0.pow(0.4), // wants ~132 ISO, above the 100 cap, but only 0.4 EV error
+            currentIso = 100,
+            isoMin = 100,
+            isoMax = 100,
+        )
+
+        assertFalse(justOverRange.applied)
+        assertEquals(100, justOverRange.iso)
+        assertEquals(ExposureLimit.NONE, justOverRange.limit)
+
+        val overThreshold = controller.update(
+            measuredLuma = 0.18 / 2.0.pow(-2.0), // error exceeds the 0.5 EV warning threshold
+            currentIso = 100,
+            isoMin = 100,
+            isoMax = 100,
+        )
+        assertEquals(ExposureLimit.TOO_BRIGHT, overThreshold.limit)
+    }
+
+    @Test
+    fun simulatedDarkSceneClampsAtMaximumAndReportsLimit() {
+        val result = simulate(
+            sceneLuma = 0.005,
+            startIso = 100,
+            isoMax = 800,
+        )
+
+        assertEquals(800, result.iso)
+        assertEquals(ExposureLimit.TOO_DARK, result.decisions.last().limit)
+        assertTrue(result.decisions.takeLast(20).none { it.applied })
+    }
+
+    @Test
+    fun invalidLumaIsIgnoredAndDoesNotConsumeTheUpdateSlot() {
+        val controller = ShutterPriorityIsoController()
+
+        val nan = controller.update(Double.NaN, 100, 100, 25500)
+        val zero = controller.update(0.0, 100, 100, 25500)
+        val negative = controller.update(-0.2, 100, 100, 25500)
+        val valid = controller.update(0.045, 100, 100, 25500)
+
+        assertFalse(nan.applied)
+        assertFalse(zero.applied)
+        assertFalse(negative.applied)
+        assertEquals(ExposureLimit.NONE, nan.limit)
+        assertTrue("First valid sample must still be eligible", valid.applied)
+        assertEquals(252, valid.iso)
+    }
+
+    @Test
+    fun currentIsoIsClampedToTheReportedRange() {
+        val controller = ShutterPriorityIsoController()
+
+        val decision = controller.update(0.18, currentIso = 50, isoMin = 100, isoMax = 25500)
+
+        assertEquals(100, decision.iso)
+        assertFalse(decision.applied)
+        assertTrue(decision.converged)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsNonPositiveMinimumIso() {
+        ShutterPriorityIsoController().update(0.18, currentIso = 100, isoMin = 0, isoMax = 25500)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsInvertedIsoRange() {
+        ShutterPriorityIsoController().update(0.18, currentIso = 100, isoMin = 800, isoMax = 400)
+    }
+}
