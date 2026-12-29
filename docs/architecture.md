@@ -1,0 +1,103 @@
+# Architecture
+
+## Goals
+
+1. Retain Open Camera's mature Camera2 implementation and advanced features.
+2. Present a camera-first, modern UI with a small number of primary controls.
+3. Add two engine capabilities that upstream does not provide:
+   - auto ISO with a fixed, user-selected shutter speed;
+   - independent selection of JPG, DNG-only, or JPG + DNG output.
+4. Keep merges from upstream practical.
+
+## Non-goals for the first milestone
+
+- Rewriting the camera pipeline or image processors.
+- Replacing the gallery with a built-in gallery.
+- Supporting iOS.
+- Removing advanced settings.
+
+## Current baseline
+
+The repository starts from upstream Open Camera `v1.57.1`. The important existing pieces are:
+
+| Component | Role |
+| --- | --- |
+| `MainActivity` | Launcher activity, camera lifecycle, permissions, settings, and wiring for the legacy UI |
+| `Preview` | Camera session setup, preview, focus/zoom gestures, capture orchestration, timers, and many feature calculations |
+| `ApplicationInterface` / `MyApplicationInterface` | Contract between `Preview` and the application for saving images, settings, and UI callbacks |
+| `CameraController` / `CameraController2` | Camera abstraction; Camera2 implementation owns capture requests, repeating preview requests, RAW/JPEG targets, and capture callbacks |
+| `Camera2Settings` | Writes shared settings into preview and still `CaptureRequest.Builder` instances |
+| `ImageSaver` | Persists captured JPEG/RAW data and registers results with MediaStore where applicable |
+| Legacy preference screens | Dense settings UI exposing the full Open Camera feature set |
+
+Two baseline facts drive the feature design:
+
+- In `Camera2Settings.setAEMode()`, the manual-ISO flag (`has_iso`) switches the request to `CONTROL_AE_MODE_OFF` and sends **both** `SENSOR_SENSITIVITY` and `SENSOR_EXPOSURE_TIME`. There is no partial-manual mode.
+- In `CameraController2.takePicture()`, a JPEG `ImageReader` surface is always attached to the still request. RAW adds a second DNG surface; it is not currently possible to request DNG without JPEG.
+
+## Target structure
+
+The camera engine stays in its upstream packages. The fork adds a UI/state layer around it, then makes targeted engine changes.
+
+```text
+                      +-----------------------------------------+
+                      | MainActivity (Java, existing host)      |
+                      | lifecycle, permissions, engine wiring   |
+                      +-------------------+---------------------+
+                                          |
+             +----------------------------+----------------------------+
+             |                                                         |
+   +---------v----------+                                  +-----------v-----------+
+   | Preview (existing) |                                  | ComposeView (new)     |
+   | preview, gestures, |<---- CameraUiBridge / state ---->| camera controls,      |
+   | capture flow       |      + intents                   | exposure & format     |
+   +---------+----------+                                  | sheets, settings     |
+             |                                             +-----------------------+
+   +---------v----------+
+   | CameraController2  |----> Camera2 / Camera HAL
+   | + Camera2Settings  |
+   +---------+----------+
+             |
+   +---------v----------+
+   | MyApplicationInterface / ImageSaver ----> MediaStore / files
+   +--------------------+
+```
+
+### UI layer (planned)
+
+- New code lives under a fork-owned package such as `com.example.opencameraui.*`, separate from the upstream Java packages.
+- Jetpack Compose renders the camera controls as an overlay; the existing `Preview` view stays underneath.
+- A `CameraUiState` holder / ViewModel exposes observable state: camera and lens capabilities, exposure state, live ISO, capture format, flash/timer state, capture-in-progress state, and errors.
+- A bridge observes `Preview` / `MyApplicationInterface` callbacks and forwards user intents to existing methods. Compose must not call camera-controller internals directly.
+- `MainActivity` remains the lifecycle and permissions host. Existing preference screens remain available as the "Advanced settings" fallback until individual screens are replaced.
+- New Compose code is introduced incrementally so the app stays installable and usable at every step.
+
+### Engine changes (planned)
+
+| Area | Change |
+| --- | --- |
+| Exposure state | Represent ISO and shutter modes independently: `ExposureMode` = `AUTO`, `SHUTTER_PRIORITY`, `MANUAL` (`ISO_PRIORITY` deferred) |
+| Request building | Extend `Camera2Settings` so shutter-priority uses `AE_MODE_OFF`, a fixed exposure time, and an app-computed ISO |
+| Metering | Reuse the existing downscaled preview-bitmap path in `Preview` to feed luma samples to the ISO controller; no extra Camera2 output stream |
+| Capture | Freeze the computed ISO at capture; use `TEMPLATE_MANUAL` for manual/SP stills; resume metering afterwards |
+| Format state | Introduce `CaptureFormat` = `JPG`, `RAW`, `JPG_RAW` and make JPEG and RAW targets independently optional |
+| Saving | Save only the requested outputs; handle DNG-only thumbnails and paired naming; surface partial-save errors |
+| Capabilities | Probe per logical camera/lens and gate formats and exposure modes in the UI |
+
+Detailed shutter-priority design: [exposure-engine.md](exposure-engine.md).
+
+## Upstream merge policy
+
+- Keep `upstream` as a read-only remote fetched from SourceForge.
+- Leave upstream Java package names, resource names, and preference keys intact where possible. The fork changes `applicationId`, not `namespace`, so Android resolves existing code and resources unchanged.
+- New UI code should extend or observe upstream classes instead of copying them. If an upstream class must expose a hook, make the smallest possible addition and document why.
+- Avoid mass formatting or renaming of upstream files.
+- Resolve conflicts in favour of retaining upstream behaviour unless the fork intentionally changed that behaviour.
+- Run unit tests and the Edge 50 Pro smoke test after an upstream merge.
+
+## Known constraints
+
+- Shutter priority and full manual exposure require a camera with the Camera2 `MANUAL_SENSOR` capability and valid sensitivity/exposure ranges.
+- When the app controls exposure (`AE_MODE_OFF`), the OEM's automatic exposure and flash precapture do not run. JPEGs may therefore look different from the stock camera in those modes; DNGs are unaffected as raw captures.
+- Automatic flash is not available in shutter-priority mode. Manual/torch fill can be supported separately.
+- RAW requires the Camera2 `RAW` capability and is gated per camera/lens. RAW is unavailable in video mode and vendor extension sessions.

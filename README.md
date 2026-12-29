@@ -1,0 +1,92 @@
+# OpenCam UI
+
+> **OpenCam UI is a placeholder name.** The final app name and application ID will be chosen before release.
+
+OpenCam UI is an independent, GPLv3 Android camera app forked from [Open Camera](https://opencamera.sourceforge.io/). It keeps Open Camera's camera engine and advanced feature set while replacing the camera-facing experience with a simpler, modern interface.
+
+Two capabilities are the focus of the fork:
+
+- **Shutter priority:** choose a manual shutter speed while ISO stays automatic.
+- **Explicit capture format:** choose `JPG`, `RAW` (DNG only), or `JPG + RAW` on the camera screen.
+
+## Project status
+
+Early development. The upstream app builds and its unit tests pass unmodified apart from the placeholder identity.
+
+- [x] Fork imported with full upstream history
+- [x] Upstream remote and project remote configured
+- [x] Baseline debug build and unit tests pass locally
+- [x] Initial Motorola Edge 50 Pro Camera2 capability survey recorded
+- [ ] Exposure modes and shutter-priority ISO controller
+- [ ] JPG / RAW / JPG + RAW capture pipeline
+- [ ] Modern camera screen
+- [ ] Advanced settings home
+
+See [docs/architecture.md](docs/architecture.md) and [docs/exposure-engine.md](docs/exposure-engine.md) for the technical plan.
+
+## Upstream base
+
+- Project: Open Camera `v1.57.1`
+- Upstream repository: <https://git.code.sf.net/p/opencamera/code>
+- Base commit: `f8e19e4ec2e4069c3802c44fbaf2960872101e98`
+- Imported: 2026-12-28
+
+The remote named `upstream` points at the SourceForge repository. The fork's own code lives on `main` and feature branches under `origin`.
+
+## Build
+
+Requirements:
+
+- JDK 17
+- Android SDK with platform `android-37.0` and a compatible build-tools package
+
+On Windows:
+
+```powershell
+.\gradlew.bat testDebugUnitTest
+.\gradlew.bat assembleDebug
+```
+
+On Linux/macOS:
+
+```bash
+./gradlew testDebugUnitTest
+./gradlew assembleDebug
+```
+
+The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
+
+Install it on a connected device:
+
+```bash
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+adb shell am start -n com.example.opencameraui/net.sourceforge.opencamera.MainActivity
+```
+
+The installable ID is currently the placeholder `com.example.opencameraui`. It is intentionally different from `net.sourceforge.opencamera`, so a development build can be installed alongside an existing Open Camera installation.
+
+## Repository layout
+
+| Path | Purpose |
+| --- | --- |
+| `app/src/main/java/net/sourceforge/opencamera/` | Upstream camera engine, UI host, and supporting code |
+| `app/src/main/java/net/sourceforge/opencamera/cameracontroller/` | Camera1/Camera2 controllers and `Camera2Settings` |
+| `app/src/main/java/net/sourceforge/opencamera/preview/` | `Preview`, `ApplicationInterface`, and preview helpers |
+| `docs/` | Fork architecture, feature design, and device test records |
+| `.github/workflows/` | Build and unit-test CI |
+
+New Kotlin/Compose UI code and other fork-only code will live outside the upstream Java packages where practical. Engine changes will stay small and close to the upstream code they extend.
+
+## Development workflow
+
+- Keep `main` buildable.
+- Work on short-lived branches such as `feat/shutter-priority`, `feat/capture-formats`, or `docs/device-report`.
+- Run `testDebugUnitTest` and `assembleDebug` before pushing.
+- Pull upstream changes with `git fetch upstream` and merge `upstream/master` deliberately; do not rewrite published history on `main`.
+- Physical camera tests use the Motorola Edge 50 Pro running Android 14. Record results in [docs/testing/edge-50-pro.md](docs/testing/edge-50-pro.md).
+
+## Licence
+
+OpenCam UI is licensed under the **GNU General Public License v3.0**. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
+
+Open Camera is Copyright Mark Harman and Open Camera contributors. OpenCam UI is a modified version and is not affiliated with or endorsed by the Open Camera project. The Open Camera name and original artwork are not used as the fork's final branding.

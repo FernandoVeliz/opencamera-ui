@@ -1,0 +1,30 @@
+OpenCam UI
+==========
+
+OpenCam UI is a modified fork of Open Camera.
+
+Original work:
+  Open Camera
+  Copyright (C) 2013-2026 Mark Harman and Open Camera contributors
+  https://opencamera.sourceforge.io/
+  Upstream base: v1.57.1, commit f8e19e4ec2e4069c3802c44fbaf2960872101e98
+
+Modifications:
+  Copyright (C) 2026 OpenCam UI contributors
+  Fork started 2026-12-28.
+
+OpenCam UI is free software: you can redistribute it and/or modify it under
+the terms of the GNU General Public License as published by the Free Software
+Foundation, either version 3 of the License, or (at your option) any later
+version.
+
+OpenCam UI is distributed in the hope that it will be useful, but WITHOUT ANY
+WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR
+A PARTICULAR PURPOSE. See the GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License along with
+this program. If not, see <https://www.gnu.org/licenses/>.
+
+The full licence text is in LICENSE (copied from the upstream gpl-3.0.txt).
+Third-party licence texts shipped with the upstream project remain in the
+repository root.
