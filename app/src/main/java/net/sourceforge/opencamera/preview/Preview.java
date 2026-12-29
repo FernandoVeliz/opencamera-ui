@@ -3496,6 +3496,12 @@ public class Preview implements SurfaceHolder.Callback, TextureView.SurfaceTextu
             is_white_balance_locked = false;
         }
 
+        // Fork: setupCameraParameters() may reset the controller's manual ISO/exposure state
+        // (for example on a RAW capture-target change or another setting that reconfigures the
+        // same controller). Drop any stale active loop/manual bookkeeping so the preview-start
+        // hook reapplies the requested exposure program against the new configuration.
+        deactivateExposureModes(false);
+
         if( MyDebug.LOG ) {
             Log.d(TAG, "setupCameraParameters: total time for setting up camera parameters: " + (System.currentTimeMillis() - debug_time));
         }
@@ -9747,6 +9753,12 @@ public class Preview implements SurfaceHolder.Callback, TextureView.SurfaceTextu
         }
 
         double target = clampTargetLuma(shutter_priority_base_luma, shutter_priority_ev);
+        if( shutter_priority_iso <= 0 || !camera_controller.isManualISO() ) {
+            // Defensive: a controller reconfiguration can temporarily clear manual ISO. Drop the
+            // stale active state so the next preview start re-arms the loop cleanly.
+            deactivateExposureModes(false);
+            return;
+        }
         IsoDecision decision = shutter_priority_iso_controller.updateForTarget(
                 measured_luma, shutter_priority_iso, getMinimumISO(), getMaximumISO(), target);
         shutter_priority_error_ev = decision.getErrorEv();
@@ -9755,7 +9767,8 @@ public class Preview implements SurfaceHolder.Callback, TextureView.SurfaceTextu
         shutter_priority_converged = decision.getConverged();
         if( decision.getApplied() && decision.getIso() != shutter_priority_iso ) {
             camera_controller.setISO(decision.getIso());
-            shutter_priority_iso = camera_controller.getISO();
+            int applied_iso = camera_controller.getISO();
+            shutter_priority_iso = applied_iso > 0 ? applied_iso : decision.getIso();
             shutter_priority_last_iso_change_ms = now;
             // The convergence flag from this decision describes the luminance before the change.
             shutter_priority_converged = false;
@@ -9808,6 +9821,11 @@ public class Preview implements SurfaceHolder.Callback, TextureView.SurfaceTextu
         }
 
         double target = clampTargetLuma(iso_priority_base_luma, 0.0);
+        if( iso_priority_shutter_ns <= 0L || !camera_controller.isManualISO() ) {
+            // Defensive: see handleShutterPriorityLuma().
+            deactivateExposureModes(false);
+            return;
+        }
         ShutterDecision decision = iso_priority_shutter_controller.updateForTarget(
                 measured_luma, iso_priority_shutter_ns, target, allowedShutterTimesNs());
         iso_priority_error_ev = decision.getErrorEv();
@@ -9821,7 +9839,8 @@ public class Preview implements SurfaceHolder.Callback, TextureView.SurfaceTextu
                 iso_priority_converged = false;
             }
             else {
-                iso_priority_shutter_ns = camera_controller.getExposureTime();
+                long applied_shutter = camera_controller.getExposureTime();
+                iso_priority_shutter_ns = applied_shutter > 0L ? applied_shutter : decision.getShutterNs();
             }
         }
         else {
@@ -9833,13 +9852,18 @@ public class Preview implements SurfaceHolder.Callback, TextureView.SurfaceTextu
 
     private void freezeShutterPriorityForCapture() {
         // Hold the loop-controlled value for the still capture. Fully manual exposure already has
-        // fixed values and native auto needs no help.
+        // fixed values and native auto needs no help. Keep the loop's own value if the controller
+        // momentarily reports 0 (for example while its parameters are being reconfigured).
         if( shutter_priority_active && camera_controller != null ) {
-            shutter_priority_iso = camera_controller.getISO();
+            int iso = camera_controller.getISO();
+            if( iso > 0 )
+                shutter_priority_iso = iso;
             shutter_priority_frozen_for_capture = true;
         }
         if( iso_priority_active && camera_controller != null ) {
-            iso_priority_shutter_ns = camera_controller.getExposureTime();
+            long shutter = camera_controller.getExposureTime();
+            if( shutter > 0L )
+                iso_priority_shutter_ns = shutter;
             iso_priority_frozen_for_capture = true;
         }
     }

@@ -55,6 +55,14 @@ A fixed 18% target does not match every device's preview processing and can repo
 
 Changing a slider while that loop is already active keeps the calibrated baseline and reapplies the loop from the current controlled value, so dragging does not trigger repeated baseline captures.
 
+### Reconfiguration while a program is active
+
+Some settings changes — switching capture format between `JPG` and RAW via `MainActivity.updateForSettings()`, for example — call `Preview.setupCamera()` and re-run `setupCameraParameters()` on the **same** controller instead of closing and reopening the camera. That upstream path resets the controller's ISO/exposure to the saved legacy prefs, which can clear the loop's manual ISO while the fork still marks the loop active.
+
+To keep the two in sync, `Preview.setupCameraParameters()` calls `deactivateExposureModes(false)` at the end of setup. The preview-start hook then re-arms the requested program from scratch: priority loops sample a fresh native-AE baseline and reapply their controlled value, full manual reapplies its fixed shutter/ISO, and Auto stays native AE. As defense in depth, the luma handlers ignore non-positive loop values and deactivate stale state, and capture freeze keeps its last valid value if the controller reports 0 during reconfiguration.
+
+This was found during format validation: switching `JPG+RAW → JPG` while shutter priority was active (1/125 s) wiped the controller ISO to auto, and an immediate capture froze ISO 0 and crashed the next metering update (`currentIso must be positive`). After the fix, the regression test `CaptureFormatControlInstrumentedTest.formatSwitchDuringShutterPriorityReappliesLoop` switches `JPG → RAW → JPG` under a live 1/60 s shutter-priority loop and checks that the controller stays manual with positive ISO and the shutter held. Manual captures during the same pass (`IMG_20261228_220757.dng` in RAW and `IMG_20261228_220812.jpg` in JPG) completed without a crash; the UI showed `1/60s · ISO 6400 · Ready` after the RAW switch.
+
 ### Adjustment
 
 Both controllers work in the log/EV domain, so equal brightness ratios produce equal corrections:
@@ -204,7 +212,7 @@ Per-lens ranges are re-read after every physical camera switch. Unsupported came
 
 ### JVM unit tests
 
-82 fork unit tests currently pass across `com.example.opencameraui.*`:
+JVM unit tests pass across `com.example.opencameraui.*` (100 tests including the capture-format and quick-lens assignment tests):
 
 - ISO controller: convergence both directions, deadband, cadence, quantization, EV, explicit calibrated targets, early and boundary limit warnings, zero luma, invalid inputs, reset.
 - Auto-shutter controller: both convergence directions, step limit, one-third-stop snapping, deadband, cadence/reset, early and boundary limits, non-grid current shutter, invalid inputs.
@@ -239,9 +247,12 @@ Fixes made during this device pass:
 - **Sliders must be draggable while Auto:** the first slider build disabled SeekBars in Auto, which prevented the intended "drag to take manual control" gesture. Sliders now stay touch-enabled in Auto at 55% opacity and only dim; the first user drag switches that control to manual.
 - **Scene-adaptive device test helper:** the older EV direction test now accepts convergence or an ISO boundary limit, because room lighting changed mid-run. The engine behavior was correct (ISO hit 100 and reported `TOO_BRIGHT`).
 
+- **Format and settings reconfiguration under a live loop:** fixed the stale ISO-0 crash described under [Reconfiguration while a program is active](#reconfiguration-while-a-program-is-active). `CaptureFormatControlInstrumentedTest` now has two passing on-device tests, including `formatSwitchDuringShutterPriorityReappliesLoop`.
+- **Physical lens switch under shutter priority:** `QuickLensControlInstrumentedTest` switches `1x → 0.6x → 1x` while a 1/60 s shutter-priority loop is active; the loop re-arms on each lens, ISO is capped to the new lens range (max 1600 on 0.6x, 25500 on 1x) and returns to `Ready`.
+
 Still pending:
 
 - ISO-priority capture freeze/resume has the same code path as shutter priority but is not separately asserted by an on-device capture test.
-- Baseline re-arming and program persistence across a physical lens switch, Settings round-trip, and video -> photo transition.
+- Baseline re-arming and program persistence across a Settings round-trip and video -> photo transition.
 - 20-capture EXIF audit across bright/indoor/dark scenes and lens switches.
 - Evaluating cooldown/step tuning in bright 30 fps scenes, and deciding whether HDR/expo-bracketing/burst modes should be disabled while a loop program is active.
