@@ -18,6 +18,7 @@ import com.example.opencameraui.lens.LensDescriptor;
 import com.example.opencameraui.lens.QuickLens;
 import com.example.opencameraui.lens.QuickLensPreferences;
 import com.example.opencameraui.lens.QuickLensResolver;
+import com.example.opencameraui.lens.QuickLensZoom;
 import com.example.opencameraui.ui.CaptureFormatControlView;
 import com.example.opencameraui.ui.QuickLensControlView;
 import com.example.opencameraui.ui.PreferenceSubHostFragment;
@@ -147,6 +148,8 @@ public class MainActivity extends AppCompatActivity implements PreferenceFragmen
     // Fork feature: simplified quick lens selector for the rear logical camera.
     private BackLensCatalog quickLensCatalog;
     private QuickLensPreferences quickLensPreferences;
+    // Quick lens selected while switching to the logical back camera; applied once preview starts.
+    private String pendingQuickLensZoomId = null;
 
     private Preview preview;
     private OrientationEventListener orientationEventListener;
@@ -2163,27 +2166,121 @@ public class MainActivity extends AppCompatActivity implements PreferenceFragmen
             getQuickLensPreferences().clear(camera.getLogicalCameraId());
     }
 
-    /** Switch to a physical rear lens directly (for example "3" for ultra-wide). */
-    public boolean selectBackLens(String physicalId) {
-        BackLensCamera camera = getQuickLensTargetCamera();
+    private LensDescriptor findQuickLens(BackLensCamera camera, String physicalId) {
         if( camera == null || physicalId == null )
-            return false;
-        boolean known = false;
+            return null;
         for(LensDescriptor lens : camera.getLenses()) {
-            if( lens.getPhysicalId().equals(physicalId) ) {
-                known = true;
-                break;
+            if( lens.getPhysicalId().equals(physicalId) )
+                return lens;
+        }
+        return null;
+    }
+
+    /** Index into Preview's zoom ratios whose ratio is closest (log space) to targetRatio. */
+    private int nearestZoomIndex(double targetRatio) {
+        int max_index = preview.getMaxZoom();
+        if( max_index <= 0 )
+            return 0;
+        double target = Math.log(targetRatio > 0.0 ? targetRatio : 1.0);
+        int best_index = 0;
+        double best_diff = Double.MAX_VALUE;
+        for(int i = 0; i <= max_index; i++) {
+            double ratio = preview.getZoomRatio(i);
+            if( ratio <= 0.0 )
+                continue;
+            double diff = Math.abs(Math.log(ratio) - target);
+            if( diff < best_diff ) {
+                best_diff = diff;
+                best_index = i;
             }
         }
-        if( !known )
+        return best_index;
+    }
+
+    private boolean zoomToQuickLens(BackLensCamera camera, LensDescriptor lens, boolean allow_transition) {
+        if( preview.getCameraController() == null || !preview.supportsZoom() )
             return false;
-        userSwitchToCamera(camera.getCameraIndex(), physicalId);
+        double target = QuickLensZoom.relativeZoom(camera.getLenses(), lens);
+        int index = nearestZoomIndex(target);
+        preview.zoomTo(index, false, allow_transition);
+        return true;
+    }
+
+    /** Lens can be selected by zooming the logical camera in its current zoom range. */
+    private boolean canZoomToQuickLens(BackLensCamera camera, LensDescriptor lens) {
+        if( !preview.supportsZoom() )
+            return false;
+        return QuickLensZoom.canReachByZoom(
+                camera.getLenses(), lens, preview.getMinZoomRatio(), preview.getMaxZoomRatio());
+    }
+
+    /**
+     * Switch to a rear lens (for example "3" for ultra-wide).
+     *
+     * When the logical back camera is active and its zoom range can reach the lens's optical zoom,
+     * this zooms the logical camera instead of opening a physical camera. Keeping the logical
+     * camera open keeps pinch-to-zoom enabled after a manual lens change. If a physical camera is
+     * currently open (or the lens is outside the logical zoom range, e.g. in Panorama), it switches
+     * to the logical back camera first and applies the zoom once the preview starts, falling back
+     * to the legacy explicit physical camera only when zoom cannot represent the lens.
+     */
+    public boolean selectBackLens(String physicalId) {
+        BackLensCamera camera = getQuickLensTargetCamera();
+        LensDescriptor lens = findQuickLens(camera, physicalId);
+        if( lens == null )
+            return false;
+        boolean physicalActive = applicationInterface.getCameraIdSPhysicalPref() != null;
+        boolean logicalBackReady = !physicalActive
+                && getActualCameraId() == camera.getCameraIndex()
+                && preview.getCameraController() != null;
+        if( logicalBackReady ) {
+            if( canZoomToQuickLens(camera, lens) ) {
+                pendingQuickLensZoomId = null;
+                zoomToQuickLens(camera, lens, true);
+                return true;
+            }
+            // Zoom cannot represent this lens in the current mode: legacy physical camera switch.
+            pendingQuickLensZoomId = null;
+            userSwitchToCamera(camera.getCameraIndex(), physicalId);
+            return true;
+        }
+        // A physical lens or the front camera is active: reopen the logical back camera (restoring
+        // pinch-to-zoom) and apply the lens zoom in applyPendingQuickLensZoom() when preview starts.
+        pendingQuickLensZoomId = physicalId;
+        userSwitchToCamera(camera.getCameraIndex(), null);
         return true;
     }
 
     /**
-     * Physical ID of the rear lens currently in use, or the primary lens when the logical camera
-     * is on auto lens selection. Returns null while the front camera is active.
+     * Called from MyApplicationInterface.cameraSetup() once the new preview is running: applies a
+     * quick-lens choice that required reopening the logical back camera, falling back to the
+     * explicit physical camera if the logical zoom range cannot represent the lens.
+     */
+    void applyPendingQuickLensZoom() {
+        String pending_id = pendingQuickLensZoomId;
+        pendingQuickLensZoomId = null;
+        if( pending_id == null )
+            return;
+        BackLensCamera camera = getQuickLensTargetCamera();
+        if( camera == null || getActualCameraId() != camera.getCameraIndex() )
+            return;
+        if( applicationInterface.getCameraIdSPhysicalPref() != null )
+            return;
+        LensDescriptor lens = findQuickLens(camera, pending_id);
+        if( lens == null )
+            return;
+        if( canZoomToQuickLens(camera, lens) ) {
+            zoomToQuickLens(camera, lens, false);
+        }
+        else {
+            userSwitchToCamera(camera.getCameraIndex(), pending_id);
+        }
+    }
+
+    /**
+     * Physical ID of the rear lens currently in use. On the logical camera this is derived from
+     * the current zoom ratio so the quick-lens highlight follows automatic HAL lens changes while
+     * pinch zooming. Returns null while the front camera is active.
      */
     public String getSelectedBackLensId() {
         BackLensCamera camera = getQuickLensTargetCamera();
@@ -2192,6 +2289,11 @@ public class MainActivity extends AppCompatActivity implements PreferenceFragmen
         String physical_id = applicationInterface.getCameraIdSPhysicalPref();
         if( physical_id != null )
             return physical_id;
+        if( preview.getCameraController() != null && preview.supportsZoom() ) {
+            LensDescriptor lens = QuickLensZoom.lensForZoom(camera.getLenses(), preview.getZoomRatio());
+            if( lens != null )
+                return lens.getPhysicalId();
+        }
         for(LensDescriptor lens : camera.getLenses()) {
             if( lens.isPrimary() )
                 return lens.getPhysicalId();
