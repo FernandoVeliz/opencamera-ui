@@ -212,32 +212,35 @@ Per-lens ranges are re-read after every physical camera switch. Unsupported came
 - ISO options: standard scale, non-standard device endpoints, log-distance nearest, default/nearest, labels, monotonicity.
 - Quick-lens resolver tests unchanged.
 
-### On-device status
+### On-device status (Motorola Edge 50 Pro, 2026-12-28)
 
-Verified before the slider update (previous visible-control iteration):
+Passed after reconnecting the device:
 
-- **Passed:** shutter-priority baseline, EV transitions, capture freeze/resume, and saved EXIF matching the held shutter/ISO on the Motorola Edge 50 Pro.
-- **Passed:** visible Auto / Shutter-priority pill and preset sheet; persistence across restart; range-limit warning display.
-- **Passed:** quick rear-lens switching for physical cameras 2, 3, 5.
+- **Instrumented four-program UI test:** `ShutterPriorityControlInstrumentedTest` passed.
+  - Auto -> `selectShutterSpeed(1/60 s)` activated shutter priority, converged (`ISO 25500`, error -0.12 EV in the dim scene), and camera/controller shutter matched at 16,666,667 ns.
+  - Selecting `ISO 400` while shutter was manual entered full manual: camera exposure stayed 16,666,667 ns and camera ISO became 400.
+  - `setShutterAuto(true)` entered ISO priority with ISO fixed at 400; the shutter loop reached its 1/5 s maximum and reported `TOO_DARK`, which is correct for ISO 400 in that scene.
+  - `setIsoAuto(true)` restored full Auto and `isManualISO()` became false.
+- **Existing engine tests:** both tests in `ShutterPriorityInstrumentedTest` passed (shutter-priority baseline/EV transitions and still-capture freeze/resume), as did `LensProbeInstrumentedTest`.
+  - Recorded shutter-priority run in a brighter scene: native auto ISO 2213 at 39.4 ms shutter; shutter priority converged at ISO 2194; -1.5 EV converged at ISO 1008; returning to 0 EV at ISO 2540, all with error within ±0.14 EV.
+  - Still capture froze ISO 2244 at 40,000,000 ns shutter and resumed afterwards.
+- **Manual UI checks with screenshots:**
+  - Migration from legacy preferences restored shutter priority at 1/15 s and populated the new preference keys.
+  - Dragging the Shutter slider while in Auto switched to shutter priority at 1/60 s; the loop converged to ISO 5080 and showed `Ready`.
+  - Dragging the ISO slider while shutter was manual switched to full manual at ISO 400 / 1/60 s; both sliders became active and the status showed `Manual exposure — shutter and ISO are fixed.`
+  - Tapping ISO AUTO while shutter remained manual restored shutter priority (ISO 1600 Ready observed).
+  - Tapping Shutter AUTO and then dragging the ISO slider to 10000 entered ISO priority; the shutter loop converged at 1/100 s and showed `Auto shutter 1/100s · ISO 10000 · Ready`.
+  - Restarting the app restored ISO priority (`I  ISO 10000`, `1/125s Ready` after fresh baseline); tapping ISO AUTO returned native Auto exposure (`ISO 2281 1/25s` observed).
 
-Pending because the phone was disconnected before this change could be run:
+Fixes made during this device pass:
 
-- on-device smoke test for the new sliders and all four programs;
-- ISO-priority convergence, limits, and capture freeze;
-- full-manual accuracy and switching with legacy manual controls;
-- baseline re-arming on lens switch / returning from settings / video -> photo;
-- 20-capture EXIF audit across bright/indoor/dark scenes and physical lens switches.
+- **Manual title format crash:** the full-manual title string expected an integer with `%d` for ISO while receiving the formatted `ISO 400` label. Changed to `%2$s`; the UI smoke test caught this before release.
+- **Sliders must be draggable while Auto:** the first slider build disabled SeekBars in Auto, which prevented the intended "drag to take manual control" gesture. Sliders now stay touch-enabled in Auto at 55% opacity and only dim; the first user drag switches that control to manual.
+- **Scene-adaptive device test helper:** the older EV direction test now accepts convergence or an ISO boundary limit, because room lighting changed mid-run. The engine behavior was correct (ISO hit 100 and reported `TOO_BRIGHT`).
 
-When the device is connected again, run:
+Still pending:
 
-```powershell
-.\gradlew.bat connectedDebugAndroidTest "-Pandroid.testInstrumentationRunnerArguments.class=com.example.opencameraui.ui.ShutterPriorityControlInstrumentedTest"
-.\gradlew.bat connectedDebugAndroidTest "-Pandroid.testInstrumentationRunnerArguments.class=com.example.opencameraui.exposure.ShutterPriorityInstrumentedTest,com.example.opencameraui.lens.LensProbeInstrumentedTest"
-```
-
-Follow-ups:
-
-- Tune slider-drag reapplication so rapid movement does not repeatedly reset the loop if that feels heavy on-device.
-- Evaluate shortening the cooldown in bright 30 fps scenes.
-- Implement multi-second exposure preview/still ISO conversion.
-- Disable incompatible HDR/expo-bracketing/burst modes while a manual program is selected in the modern UI.
+- ISO-priority capture freeze/resume has the same code path as shutter priority but is not separately asserted by an on-device capture test.
+- Baseline re-arming and program persistence across a physical lens switch, Settings round-trip, and video -> photo transition.
+- 20-capture EXIF audit across bright/indoor/dark scenes and lens switches.
+- Evaluating cooldown/step tuning in bright 30 fps scenes, and deciding whether HDR/expo-bracketing/burst modes should be disabled while a loop program is active.

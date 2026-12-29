@@ -35,7 +35,7 @@
     <string name="ocui_exposure_iso_priority_adjusting_panel">Auto shutter %1$s · ISO %2$d · Adjusting…</string>
     <string name="ocui_exposure_iso_priority_dark_panel">Too dark at ISO %1$d — try a higher ISO.</string>
     <string name="ocui_exposure_iso_priority_bright_panel">Too bright at ISO %1$d — try a lower ISO.</string>
-    <string name="ocui_exposure_manual_title">%1$s · ISO %2$d</string>
+    <string name="ocui_exposure_manual_title">%1$s · %2$s</string>
     <string name="ocui_exposure_manual_status">Manual exposure</string>
     <string name="ocui_exposure_manual_panel_status">Manual exposure — shutter and ISO are fixed.</string>
     <string name="ocui_exposure_manual_applying">Applying manual exposure…</string>
