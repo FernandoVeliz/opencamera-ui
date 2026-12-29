@@ -142,9 +142,11 @@ Upstream caps preview exposure at 1/5 s. Both the slider grid and the ISO-priori
 
 ## Visible controls on the camera screen
 
-The camera screen is now the Compose screen described in [compose-camera-screen.md](compose-camera-screen.md). Its exposure pill and translucent no-scrim sheet read `ShutterPriorityControlView.snapshot()` and call the same `selectShutterSpeed`, `selectIso`, `toggleShutterAuto`, `toggleIsoAuto`, and `setShutterAuto`/`setIsoAuto` actions, so all four programs below are identical on both surfaces. The original `ShutterPriorityControlView` pill/sheet described in this section remains in the XML layout under the Compose cover and acts as the exposure controller/persistence owner (it still polls its hidden pill and holds the preference migration).
+The camera screen is the Compose screen described in [compose-camera-screen.md](compose-camera-screen.md). Its exposure controls are **always visible** in the viewfinder rather than a pill/sheet: two compact rows with a single-line value label (`S Auto` / `1/60s`, `ISO Auto` / `ISO 400`), a custom one-third-stop slider, and a small `AUTO` button next to the slider. There is no header, explanatory copy, or persistent status line; an amber warning line appears only when a range limit is reached. The sliders read `ShutterPriorityControlView.snapshot()` and call the same `selectShutterSpeed`, `selectIso`, `toggleShutterAuto`, `toggleIsoAuto`, and `setShutterAuto`/`setIsoAuto` actions, so all four programs below are identical. The original `ShutterPriorityControlView` pill/sheet described in this section remains in the XML layout under the Compose cover and acts as the exposure controller/persistence owner (it still polls its hidden pill and holds the preference migration).
 
-### Pill
+### Legacy pill (hidden controller view)
+
+The upstream/fork legacy overlay still draws this pill on `ShutterPriorityControlView` under the Compose cover; it is retained for controller/state compatibility, while the Compose screen shows the always-visible sliders above.
 
 Centered above the shutter controls:
 

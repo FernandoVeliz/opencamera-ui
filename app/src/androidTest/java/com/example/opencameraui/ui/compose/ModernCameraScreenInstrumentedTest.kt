@@ -92,7 +92,7 @@ class ModernCameraScreenInstrumentedTest {
         }
         Thread.sleep(1600)
         waitPreview()
-        waitNode("exposure_pill")
+        waitNode("exposure_panel")
         waitNode("format_cycle")
         waitNode("quick_lens_pill")
     }
@@ -152,11 +152,12 @@ class ModernCameraScreenInstrumentedTest {
         waitNoNode("lens_sheet")
         waitNode("quick_lens_pill")
 
-        // Exposure sheet: drag the custom shutter slider out of Auto, then hand it back.
-        composeRule.onNodeWithTag("exposure_pill").performClick()
-        waitNode("exposure_sheet")
+        // Exposure sliders are always visible in the viewfinder (no sheet).
+        composeRule.onNodeWithTag("exposure_panel").assertExists()
         composeRule.onNodeWithTag("shutter_slider").assertExists()
         composeRule.onNodeWithTag("iso_slider").assertExists()
+        composeRule.onNodeWithTag("shutter_auto").assertExists()
+        composeRule.onNodeWithTag("iso_auto").assertExists()
         composeRule.onNodeWithTag("shutter_slider").performTouchInput {
             swipe(start = centerRight, end = center, durationMillis = 350)
         }
@@ -167,6 +168,7 @@ class ModernCameraScreenInstrumentedTest {
             val preview = activity.getPreview()
             preview.isShutterPriorityActive() || preview.isShutterPriorityWaitingForBaseline()
         }
+        waitEnabled("shutter_auto")
         composeRule.onNodeWithTag("shutter_auto").performClick()
         composeRule.waitUntil(8_000) {
             prefs().getBoolean("preference_exposure_auto_shutter", true) &&
@@ -188,9 +190,7 @@ class ModernCameraScreenInstrumentedTest {
             prefs().getBoolean("preference_exposure_auto_iso", true) &&
                 prefs().getBoolean("preference_exposure_auto_shutter", true)
         }
-        composeRule.onNodeWithTag("sheet_done").performClick()
-        waitNoNode("exposure_sheet")
-        waitNode("exposure_pill")
+        waitNode("exposure_panel")
 
         // More opens the Compose quick-options sheet with photo mode, timer, grid, auto-level
         // and an All settings shortcut.
@@ -309,7 +309,7 @@ class ModernCameraScreenInstrumentedTest {
             }
             waitNoNode("quick_lens_pill")
             waitNoNode("format_cycle")
-            waitNoNode("exposure_pill")
+            waitNoNode("exposure_panel")
             waitNode("shutter")
             Thread.sleep(350)
             waitEnabled("mode_photo")
@@ -319,7 +319,7 @@ class ModernCameraScreenInstrumentedTest {
             }
             Thread.sleep(600)
             waitNode("format_cycle")
-            waitNode("exposure_pill")
+            waitNode("exposure_panel")
             waitNode("quick_lens_pill")
 
             // Front camera hides the rear-lens row; switching back restores it.
