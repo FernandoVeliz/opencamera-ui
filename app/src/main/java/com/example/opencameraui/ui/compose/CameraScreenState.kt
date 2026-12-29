@@ -51,10 +51,16 @@ data class CameraScreenState(
     val repeatIndex: Int = 0,
     val focusEntries: List<String> = emptyList(),
     val focusIndex: Int = 0,
+    val nrModeEntries: List<String> = emptyList(),
+    val nrModeIndex: Int = 0,
     val gridEntries: List<String> = emptyList(),
     val gridIndex: Int = 0,
     val supportsAutoStabilise: Boolean = false,
     val autoStabilise: Boolean = false,
+    val hudShowTime: Boolean = false,
+    val hudShowFreeMemory: Boolean = false,
+    val hudShowBattery: Boolean = false,
+    val hudCameraId: String? = null,
 )
 
 /**
@@ -78,6 +84,8 @@ class CameraScreenBridge(
     private val gridValues = activity.resources.getStringArray(R.array.preference_grid_values).toList()
     private val allFocusValues = activity.resources.getStringArray(R.array.focus_mode_values).toList()
     private val allFocusEntries = activity.resources.getStringArray(R.array.focus_mode_entries).toList()
+    private val nrModeEntries = activity.resources.getStringArray(R.array.preference_nr_mode_entries).toList()
+    private val nrModeValues = activity.resources.getStringArray(R.array.preference_nr_mode_values).toList()
 
     private data class PhotoModeDef(
         val mode: MyApplicationInterface.PhotoMode,
@@ -194,6 +202,8 @@ class CameraScreenBridge(
             focusValues = values
         }
         val focusIndex = focusValues.indexOf(preview.getCurrentFocusValue()).coerceAtLeast(0)
+        val showNrMode = !isVideo && currentPhotoMode == MyApplicationInterface.PhotoMode.NoiseReduction
+        val nrModeIndex = nrModeValues.indexOf(activity.getApplicationInterface().getNRMode()).coerceAtLeast(0)
         val gridPref = sharedPrefs.getString(PreferenceKeys.ShowGridPreferenceKey, "preference_grid_none")
             ?: "preference_grid_none"
         val gridIndex = gridValues.indexOf(gridPref).coerceAtLeast(0)
@@ -224,10 +234,23 @@ class CameraScreenBridge(
             repeatIndex = repeatIndex,
             focusEntries = focusLabels,
             focusIndex = focusIndex,
+            nrModeEntries = if (showNrMode) nrModeEntries else emptyList(),
+            nrModeIndex = nrModeIndex,
             gridEntries = gridEntries,
             gridIndex = gridIndex,
             supportsAutoStabilise = activity.supportsAutoStabilise(),
             autoStabilise = sharedPrefs.getBoolean(PreferenceKeys.AutoStabilisePreferenceKey, false),
+            hudShowTime = sharedPrefs.getBoolean(PreferenceKeys.ShowTimePreferenceKey, true),
+            hudShowFreeMemory = sharedPrefs.getBoolean(PreferenceKeys.ShowFreeMemoryPreferenceKey, true),
+            hudShowBattery = sharedPrefs.getBoolean(PreferenceKeys.ShowBatteryPreferenceKey, true),
+            hudCameraId = if (
+                cameraReady && activity.isMultiCam() &&
+                sharedPrefs.getBoolean(PreferenceKeys.ShowCameraIDPreferenceKey, true)
+            ) {
+                context.getString(R.string.camera_id) + ":" + preview.getCameraId()
+            } else {
+                null
+            },
         )
     }
 
@@ -315,6 +338,15 @@ class CameraScreenBridge(
         if (next != current) {
             preview.updateFocus(values[next], false, true)
         }
+    }
+
+    fun stepNrMode(delta: Int) {
+        val app = activity.getApplicationInterface()
+        val current = nrModeValues.indexOf(app.getNRMode()).coerceAtLeast(0)
+        val next = (current + delta).coerceIn(0, nrModeValues.lastIndex)
+        if (next == current) return
+        app.setNRMode(nrModeValues[next])
+        preview.setupBurstMode()
     }
 
     fun stepGrid(delta: Int) {

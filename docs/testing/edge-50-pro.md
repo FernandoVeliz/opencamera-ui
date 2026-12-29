@@ -149,7 +149,8 @@ The five `Visible control` passes below belong to the first pill + preset-button
 | Compose | Legacy viewfinder overlays: focus brackets, ISO/shutter readout, RAW ONLY and zoom text remain; time/storage/battery lines hidden | Pass (manual screenshots: only yellow `ISO … 1/…s` + `RAW ONLY` remain; focus brackets shown at tap point) |
 | Compose | Gallery thumbnail and gallery button, camera switch button, recording chip all work from the Compose layout | Pass (manual: gallery opened system resolver and Back returned; rear ↔ front switch; recording chip + red stop square) |
 | Compose | Pause-preview trash/share overlay visible above Compose | Pass (2026-12-29 `ModernCameraScreenInstrumentedTest` pause test; Trash deletes and resumes; Share button presence asserted) |
-| Compose | Legacy HUD settings for time/storage/battery/multi-camera ID affect the Compose screen | Not run (known limitation: those legacy HUD lines are hidden; preferences preserved for a future Compose HUD) |
+| Compose | Legacy HUD settings for time/storage/battery/multi-camera ID affect the Compose screen | In progress (Compose `CameraHud` pill implemented and compiled; honours the four Settings preferences; on-device verification pending phone approval) |
+| Compose | More sheet includes Repeat, Focus and NR sub-mode steppers in addition to Timer/Grid | In progress (implemented and compiled; on-device verification pending phone approval) |
 | Regression | HDR, burst, panorama still work in JPG mode | Not run (legacy photo modes remain reachable in More/Settings; dedicated regression pending) |
 | Regression | Advanced settings remain reachable | Pass (Settings opens the full upstream SettingsActivity; Back returns to the Compose screen; Compose More sheet adds All settings… and replaces the legacy popup with photo modes/timer/grid/auto-level) |
 

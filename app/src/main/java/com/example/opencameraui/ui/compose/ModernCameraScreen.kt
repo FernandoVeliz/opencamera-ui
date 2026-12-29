@@ -1,6 +1,10 @@
 package com.example.opencameraui.ui.compose
 
+import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Bitmap
+import android.os.BatteryManager
+import android.text.format.DateFormat
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -81,9 +85,13 @@ import androidx.compose.ui.unit.sp
 import com.example.opencameraui.capture.CaptureFormat
 import com.example.opencameraui.lens.QuickLens
 import com.example.opencameraui.ui.ExposureUiSnapshot
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withContext
 import net.sourceforge.opencamera.R
+import java.util.Date
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -174,6 +182,14 @@ fun ModernCameraScreen(bridge: CameraScreenBridge) {
                     modifier = Modifier.align(Alignment.TopCenter),
                 )
 
+                // Optional HUD honouring the legacy show-time / free-memory / battery /
+                // multi-camera-ID preferences.
+                CameraHud(
+                    state = current,
+                    bridge = bridge,
+                    modifier = Modifier.align(Alignment.TopStart).padding(start = 12.dp, top = 66.dp),
+                )
+
                 // Bottom stack -----------------------------------------------------------
                 Column(
                     modifier = Modifier
@@ -251,6 +267,7 @@ fun ModernCameraScreen(bridge: CameraScreenBridge) {
                     onStepTimer = { delta -> bridge.stepTimer(delta) },
                     onStepRepeat = { delta -> bridge.stepRepeat(delta) },
                     onStepFocus = { delta -> bridge.stepFocus(delta) },
+                    onStepNrMode = { delta -> bridge.stepNrMode(delta) },
                     onStepGrid = { delta -> bridge.stepGrid(delta) },
                     onToggleAutoStabilise = { bridge.toggleAutoStabilise() },
                     onAllSettings = {
@@ -286,6 +303,76 @@ fun ModernCameraScreen(bridge: CameraScreenBridge) {
 }
 
 // ----- Top bar ----------------------------------------------------------------------------------
+
+@Composable
+private fun CameraHud(
+    state: CameraScreenState,
+    bridge: CameraScreenBridge,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val showTime = state.hudShowTime
+    val showBattery = state.hudShowBattery
+    val showFreeMemory = state.hudShowFreeMemory
+    val cameraId = state.hudCameraId
+    var timeText by remember { mutableStateOf("") }
+    var batteryText by remember { mutableStateOf("") }
+    var freeText by remember { mutableStateOf("") }
+
+    LaunchedEffect(showTime) {
+        if (!showTime) return@LaunchedEffect
+        while (isActive) {
+            timeText = DateFormat.getTimeFormat(context).format(Date())
+            delay(1000)
+        }
+    }
+    LaunchedEffect(showBattery) {
+        if (!showBattery) return@LaunchedEffect
+        while (isActive) {
+            val status = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            val level = status?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+            val scale = status?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
+            batteryText = if (level >= 0 && scale > 0) "${level * 100 / scale}%" else ""
+            delay(15_000)
+        }
+    }
+    LaunchedEffect(showFreeMemory) {
+        if (!showFreeMemory) return@LaunchedEffect
+        while (isActive) {
+            val freeMb = withContext(Dispatchers.IO) { bridge.activity.getFreeMemoryMBForHud() }
+            freeText = if (freeMb >= 0) {
+                String.format(Locale.US, "%.1f %s", freeMb / 1024f, context.getString(R.string.gb_abbreviation))
+            } else {
+                ""
+            }
+            delay(15_000)
+        }
+    }
+
+    val parts = ArrayList<String>(4)
+    if (showTime && timeText.isNotEmpty()) parts.add(timeText)
+    if (cameraId != null) parts.add(cameraId)
+    if (showBattery && batteryText.isNotEmpty()) parts.add(batteryText)
+    if (showFreeMemory && freeText.isNotEmpty()) {
+        parts.add(context.getString(R.string.free_memory) + " " + freeText)
+    }
+    if (parts.isEmpty()) return
+    Surface(
+        modifier = modifier.testTag("camera_hud"),
+        shape = CircleShape,
+        color = OcBarSurface,
+        border = BorderStroke(1.dp, OcStroke),
+    ) {
+        Text(
+            text = parts.joinToString("  ·  "),
+            color = OcTextPrimary,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+        )
+    }
+}
 
 @Composable
 private fun ModernTopBar(
@@ -882,6 +969,7 @@ private fun MoreSheet(
     onStepTimer: (Int) -> Unit,
     onStepRepeat: (Int) -> Unit,
     onStepFocus: (Int) -> Unit,
+    onStepNrMode: (Int) -> Unit,
     onStepGrid: (Int) -> Unit,
     onToggleAutoStabilise: () -> Unit,
     onAllSettings: () -> Unit,
@@ -962,6 +1050,18 @@ private fun MoreSheet(
                 }
             }
 
+            if (state.nrModeEntries.isNotEmpty()) {
+                MoreStepperRow(
+                    label = context.getString(R.string.preference_nr_mode),
+                    value = state.nrModeEntries.getOrNull(state.nrModeIndex).orEmpty(),
+                    canPrev = state.nrModeIndex > 0,
+                    canNext = state.nrModeIndex < state.nrModeEntries.lastIndex,
+                    onPrev = { onStepNrMode(-1) },
+                    onNext = { onStepNrMode(1) },
+                    tag = "nr_mode",
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+            }
             Spacer(Modifier.height(4.dp))
             MoreStepperRow(
                 label = context.getString(R.string.preference_timer),
