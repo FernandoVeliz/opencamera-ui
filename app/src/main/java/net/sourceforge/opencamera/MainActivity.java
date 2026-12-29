@@ -6504,6 +6504,75 @@ public class MainActivity extends AppCompatActivity implements PreferenceFragmen
             applicationInterface.getDrawPreview().setModernThumbnailAnimationTarget(x, y, size);
     }
 
+    /** Fork: switch photo mode from the Compose More sheet (mirrors PopupView.changePhotoMode). */
+    public void setPhotoModeForCompose(MyApplicationInterface.PhotoMode new_photo_mode) {
+        if( new_photo_mode == null )
+            return;
+        String pref_value;
+        int toast_res;
+        switch(new_photo_mode) {
+            case Standard:
+                pref_value = "preference_photo_mode_std";
+                toast_res = R.string.photo_mode_standard_full;
+                break;
+            case DRO:
+                pref_value = "preference_photo_mode_dro";
+                toast_res = R.string.photo_mode_dro;
+                break;
+            case HDR:
+                pref_value = "preference_photo_mode_hdr";
+                toast_res = R.string.photo_mode_hdr;
+                break;
+            case ExpoBracketing:
+                pref_value = "preference_photo_mode_expo_bracketing";
+                toast_res = R.string.photo_mode_expo_bracketing_full;
+                break;
+            case FocusBracketing:
+                pref_value = "preference_photo_mode_focus_bracketing";
+                toast_res = R.string.photo_mode_focus_bracketing_full;
+                break;
+            case FastBurst:
+                pref_value = "preference_photo_mode_fast_burst";
+                toast_res = R.string.photo_mode_fast_burst_full;
+                break;
+            case NoiseReduction:
+                pref_value = "preference_photo_mode_noise_reduction";
+                toast_res = R.string.photo_mode_noise_reduction_full;
+                break;
+            case Panorama:
+                pref_value = "preference_photo_mode_panorama";
+                toast_res = R.string.photo_mode_panorama_full;
+                break;
+            case X_Auto:
+                pref_value = "preference_photo_mode_x_auto";
+                toast_res = R.string.photo_mode_x_auto_full;
+                break;
+            case X_HDR:
+                pref_value = "preference_photo_mode_x_hdr";
+                toast_res = R.string.photo_mode_x_hdr_full;
+                break;
+            case X_Night:
+                pref_value = "preference_photo_mode_x_night";
+                toast_res = R.string.photo_mode_x_night_full;
+                break;
+            case X_Bokeh:
+                pref_value = "preference_photo_mode_x_bokeh";
+                toast_res = R.string.photo_mode_x_bokeh_full;
+                break;
+            case X_Beauty:
+                pref_value = "preference_photo_mode_x_beauty";
+                toast_res = R.string.photo_mode_x_beauty_full;
+                break;
+            default:
+                return;
+        }
+        SharedPreferences.Editor editor = PreferenceManager.getDefaultSharedPreferences(this).edit();
+        editor.putString(PreferenceKeys.PhotoModePreferenceKey, pref_value);
+        editor.apply();
+        applicationInterface.getDrawPreview().updateSettings();
+        updateForSettings(true, getResources().getString(toast_res), false, true);
+    }
+
     /*public boolean testHasNotification() {
         return has_notification;
     }*/

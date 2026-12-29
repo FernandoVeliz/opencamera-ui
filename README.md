@@ -13,7 +13,7 @@ Two capabilities are the focus of the fork:
 
 Early development. The app builds with the placeholder identity. The camera screen is now rendered with **Jetpack Compose** over the real Open Camera preview; the upstream Open Camera controls stay underneath as the engine/UI fallback, hidden by the Compose layer.
 
-- **Top bar:** live **flash** pill, `PHOTO / VIDEO` mode switch, **More** (opens Open Camera's quick-options popup: photo mode, timer, grid, resolution, auto-level, etc.), and **Settings** (opens the full legacy settings screen).
+- **Top bar (all controls 40 dp tall):** live **flash** pill, `PHOTO / VIDEO` mode switch with the capture-format pill beside it in Photo mode, **More** (Compose quick-options sheet: photo modes, timer, grid, auto-level, and **All settings…**), and **Settings** (opens the full legacy settings screen).
 - **Quick lenses:** a `0.6x · 1x · 3x` row above the other controls when a rear camera is active. Labels come from each lens's field of view, and **Edit** opens a sheet to assign which physical rear lenses appear (widest to narrowest, at least one kept).
 - **Capture format:** a pill next to the `PHOTO / VIDEO` switch (`JPG ›`, `RAW ›`, `JPG+RAW ›`) visible in Photo mode. Tap to cycle the three formats; hold to open a dialog with the three options. It stays visible while lenses reconfigure.
 - **Exposure:** a pill and translucent bottom sheet where shutter speed and ISO each have an **Auto** toggle and a one-third-stop slider, giving Auto/Auto native AE, manual shutter + auto ISO (shutter priority), auto shutter + manual ISO (ISO priority), and full manual.
