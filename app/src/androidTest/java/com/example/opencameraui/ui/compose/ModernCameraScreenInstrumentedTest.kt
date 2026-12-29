@@ -98,6 +98,9 @@ class ModernCameraScreenInstrumentedTest {
         waitNode("exposure_panel")
         waitNode("format_cycle")
         waitNode("quick_lens_pill")
+        // The flash pill only exists once the polled preview state reports flash support for the
+        // reopened back camera; without this wait the first assertion can race reconfiguration.
+        waitNode("modern_flash")
     }
 
     private fun waitThumbnailTargetMatchesGallery() {
@@ -126,6 +129,8 @@ class ModernCameraScreenInstrumentedTest {
         composeRule.onNodeWithText("1x").assertExists()
         composeRule.onNodeWithText("3x").assertExists()
         composeRule.onNodeWithTag("format_cycle").assertExists()
+        // The Compose HUD pill is shown for the default legacy HUD preferences (time, battery, storage).
+        waitNode("camera_hud")
         // Thumbnail animation target follows the Compose gallery button (bottom-left).
         waitThumbnailTargetMatchesGallery()
 
@@ -202,6 +207,7 @@ class ModernCameraScreenInstrumentedTest {
         composeRule.onNodeWithTag("photo_mode_std").assertExists()
         composeRule.onNodeWithContentDescription("Standard: Standard single photo").assertExists()
         composeRule.onNodeWithTag("timer_next").assertExists()
+        composeRule.onNodeWithTag("focus_next").performScrollTo().assertExists()
         composeRule.onNodeWithTag("grid_next").assertExists()
         composeRule.onNodeWithTag("more_all_settings").assertExists()
         val timerBefore = prefs().getString("preference_timer", "0")
