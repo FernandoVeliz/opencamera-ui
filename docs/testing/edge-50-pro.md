@@ -95,6 +95,11 @@ Status values: `Not run`, `In progress`, `Pass`, `Fail`, `Blocked`.
 | Lens | Default quick labels are 0.6x, 1x, 3x from physical IDs 3, 2, 5 | Pass (unit + on-device `LensProbeInstrumentedTest`) |
 | Lens | Assignment subset/order/empty/reset works | Pass (`[3,2,5]` → assign `[5,3]` → empty → reset `[3,2,5]`) |
 | Lens | Selecting 0.6x, 1x, 3x opens physical cameras 3, 2, 5 | Pass (`selectBackLens` opened `2`, `3`, `5` through logical camera `0`) |
+| Visible control | Pill shows Auto / Shutter priority with live ISO and opens the sheet | Pass (manual UI check + `ShutterPriorityControlInstrumentedTest`) |
+| Visible control | Selecting 1/60s activates shutter priority; camera and controller agree on shutter | Pass (instrumented smoke test: shutter 16,666,667 ns, ISO 2563, error −0.003 EV, converged) |
+| Visible control | Selecting a preset and switching Auto <-> Shutter priority works from the sheet | Pass (manual UI: 1/125s selected, warning and ready states observed; Auto restored native AE) |
+| Visible control | Selection persists across app restart | Pass (restart restored 1/125s and converged at ISO 6400; 1/60s restart restored at ISO 3200) |
+| Visible control | Range-limit warning shown in sheet | Pass (amber `Too bright at 1/125s — try a faster shutter` observed during a scene brightness change) |
 | Format | JPG only -> one `.jpg` file | Not run |
 | Format | RAW only -> one `.dng` file, no `.jpg` | Not run |
 | Format | JPG + RAW -> paired `.jpg` and `.dng` with matching names | Not run |
