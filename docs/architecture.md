@@ -76,13 +76,13 @@ The camera engine stays in its upstream packages. The fork adds a UI/state layer
 
 | Area | Change |
 | --- | --- |
-| Exposure state | Represent ISO and shutter modes independently: `ExposureMode` = `AUTO`, `SHUTTER_PRIORITY`, `MANUAL` (`ISO_PRIORITY` deferred) |
-| Request building | Extend `Camera2Settings` so shutter-priority uses `AE_MODE_OFF`, a fixed exposure time, and an app-computed ISO |
-| Metering | Reuse the existing downscaled preview-bitmap path in `Preview` to feed luma samples to the ISO controller; no extra Camera2 output stream |
-| Capture | Freeze the computed ISO at capture; use `TEMPLATE_MANUAL` for manual/SP stills; resume metering afterwards |
-| Format state | Introduce `CaptureFormat` = `JPG`, `RAW`, `JPG_RAW` and make JPEG and RAW targets independently optional |
-| Saving | Save only the requested outputs; handle DNG-only thumbnails and paired naming; surface partial-save errors |
-| Capabilities | Probe per logical camera/lens and gate formats and exposure modes in the UI |
+| Exposure state | Independent shutter/ISO modes: `ExposureMode` = `AUTO`, `SHUTTER_PRIORITY`, `ISO_PRIORITY`, `MANUAL` |
+| Request building | `AE_MODE_OFF` with fixed/loop-controlled exposure time and ISO; calls existing `Camera2Settings` manual path |
+| Metering | Reuse the existing downscaled preview-bitmap path in `Preview` to feed luma samples to the ISO or shutter controller; no extra Camera2 output stream |
+| Capture | Freeze the loop-controlled value at capture; use the manual request template for manual/loop stills; resume afterwards |
+| Format state | `CaptureFormat` = `JPG`, `RAW`, `JPG_RAW`, mapped onto upstream `preference_raw` values (`raw_no`, `raw_only`, `raw_yes`) |
+| Saving | Reuse upstream `ImageSaver`: RAW-only captures a lower-quality JPEG internally for thumbnail/preview but saves only the DNG; JPG+RAW uses a shared basename; raw-only preference is ignored on lenses/modes without RAW |
+| Capabilities | Probe `supportsRaw()` / `isRawAllowed(photoMode)` and per-lens ranges; gate formats and exposure modes in the visible controls |
 
 Detailed shutter-priority design: [exposure-engine.md](exposure-engine.md).
 
@@ -92,7 +92,8 @@ Detailed shutter-priority design: [exposure-engine.md](exposure-engine.md).
 - `CameraController2` itself did not need a new capture API yet: `setExposureTime()` followed by `setManualISO()` and per-step `setISO()` already produce the required `AE_MODE_OFF` requests. The fork's change is who decides ISO and when.
 - Rear quick-lens support is implemented as `BackLensCatalog`, `QuickLensResolver`, `QuickLensPreferences`, and `MainActivity` methods under `com.example.opencameraui.lens`. See [lens-selection.md](lens-selection.md).
 - The fork defaults to Camera2 via `PreferenceKeys.CameraAPIPreferenceDefault`.
-- The legacy XML UI is still the main camera UI. It now hosts `ShutterPriorityControlView`, a visible Exposure pill and bottom sheet with independent Auto toggles and one-third-stop sliders for shutter speed and ISO. The backing engine implements all four Auto/manual combinations; the class name is kept from the first shutter-priority-only iteration. The Compose layer, format control, and visible quick-lens controls remain to be built.
+- Capture formats are implemented as `CaptureFormat` plus `CaptureFormatControlView`, a visible `JPG / RAW / JPG+RAW` selector above the exposure pill. It writes upstream's `preference_raw`; `JPG ↔ RAW`-capable changes reconfigure the camera session, while `RAW ↔ JPG+RAW` changes only the save policy. See [capture-formats.md](capture-formats.md).
+- The legacy XML UI is still the main camera UI. It hosts `ShutterPriorityControlView` (Exposure pill + sheet with Auto toggles and sliders) and `CaptureFormatControlView` (format selector). The backing engine implements all four Auto/manual combinations; the exposure class name is kept from the first shutter-priority-only iteration. The Compose layer and visible quick-lens controls remain to be built.
 
 ## Upstream merge policy
 

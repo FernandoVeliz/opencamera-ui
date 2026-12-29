@@ -634,6 +634,16 @@
         android:scrollbarThumbVertical="@color/scrollview"
         />
 
+    <!-- Fork capture format selector: JPG / RAW / JPG+RAW -->
+    <com.example.opencameraui.ui.CaptureFormatControlView
+        android:id="@+id/capture_format_control"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_alignParentBottom="true"
+        android:layout_centerHorizontal="true"
+        android:layout_marginBottom="186dp"
+        android:visibility="gone" />
+
     <!-- Fork exposure control: visible Auto / Shutter priority pill above the shutter controls -->
     <com.example.opencameraui.ui.ShutterPriorityControlView
         android:id="@+id/shutter_priority_control"

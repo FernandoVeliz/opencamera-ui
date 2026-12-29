@@ -1869,6 +1869,10 @@ public class MyApplicationInterface extends BasicApplicationInterface {
      *  without causing an infinite loop!
      */
     boolean isRawOnly(PhotoMode photo_mode) {
+        // Fork fix: a RAW-only preference left over from a RAW-capable lens must not suppress the
+        // JPEG when the active camera/lens does not support RAW (otherwise nothing would be saved).
+        if( !main_activity.getPreview().supportsRaw() )
+            return false;
         if( isRawAllowed(photo_mode) ) {
             //noinspection SwitchStatementWithTooFewBranches
             switch( sharedPreferences.getString(PreferenceKeys.RawPreferenceKey, "preference_raw_no") ) {
