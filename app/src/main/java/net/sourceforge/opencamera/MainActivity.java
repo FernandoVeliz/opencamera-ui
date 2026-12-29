@@ -2794,8 +2794,9 @@ public class MainActivity extends AppCompatActivity implements PreferenceFragmen
     /** Fork: opens one legacy preference sub-screen directly, hosted by [PreferenceSubHostFragment].
      *  Used by the Compose settings hub so every Open Camera category stays reachable.
      */
-    public void openSettingsSubScreen(String fragmentClassName) {
-        openSettings(fragmentClassName);
+    public void openSettingsSubScreen(final String fragmentClassName) {
+        // Mirror clickedSettings(): ask the keyguard to dismiss first if the screen is locked.
+        KeyguardUtils.requireKeyguard(this, () -> openSettings(fragmentClassName));
     }
 
     private void openSettings(String subFragmentClassName) {
