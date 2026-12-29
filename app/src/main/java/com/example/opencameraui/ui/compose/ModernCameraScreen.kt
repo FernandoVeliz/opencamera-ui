@@ -68,6 +68,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
@@ -80,6 +81,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.opencameraui.capture.CaptureFormat
@@ -167,12 +169,12 @@ fun ModernCameraScreen(bridge: CameraScreenBridge) {
                 // the category rows, and the camera UI is removed from composition while it is up.
                 SettingsHub(
                     onOpenCategory = { fragmentClassName ->
-                        showSettingsHub = false
+                        // Keep the hub as the Compose state underneath the legacy preference
+                        // fragment, so Back from a category returns to the settings hub first.
                         sheet = CameraSheet.NONE
                         bridge.openSettingsSubScreen(fragmentClassName)
                     },
                     onOpenLegacySettings = {
-                        showSettingsHub = false
                         sheet = CameraSheet.NONE
                         bridge.openSettings()
                     },
@@ -297,6 +299,8 @@ fun ModernCameraScreen(bridge: CameraScreenBridge) {
                 CameraSheet.MORE -> MoreSheet(
                     state = current,
                     onPhotoMode = { prefValue -> bridge.setPhotoMode(prefValue) },
+                    onStepResolution = { delta -> bridge.stepResolution(delta) },
+                    onStepWhiteBalance = { delta -> bridge.stepWhiteBalance(delta) },
                     onStepTimer = { delta -> bridge.stepTimer(delta) },
                     onStepRepeat = { delta -> bridge.stepRepeat(delta) },
                     onStepFocus = { delta -> bridge.stepFocus(delta) },
@@ -605,7 +609,7 @@ private fun ModernTopBar(
                 Surface(
                     modifier = Modifier
                         .align(Alignment.CenterStart)
-                        .height(40.dp)
+                        .size(40.dp)
                         .clip(CircleShape)
                         .clickable(role = Role.Button, onClick = onFlash)
                         .semantics { contentDescription = flashCd }
@@ -614,25 +618,17 @@ private fun ModernTopBar(
                     color = OcBarSurface,
                     border = BorderStroke(1.dp, OcStroke),
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxHeight()
-                            .padding(horizontal = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                    // Icon-only button: the flash mode stays available via content description
+                    // (and the upstream toast), without a text label widening the top bar.
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center,
                     ) {
                         Icon(
                             painter = painterResource(state.flashIconRes),
                             contentDescription = null,
                             tint = OcTextPrimary,
-                            modifier = Modifier.size(17.dp),
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            text = state.flashLabel,
-                            color = OcTextPrimary,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 1,
+                            modifier = Modifier.size(20.dp),
                         )
                     }
                 }
@@ -1174,6 +1170,8 @@ private fun FormatSheet(
 private fun MoreSheet(
     state: CameraScreenState,
     onPhotoMode: (String) -> Unit,
+    onStepResolution: (Int) -> Unit,
+    onStepWhiteBalance: (Int) -> Unit,
     onStepTimer: (Int) -> Unit,
     onStepRepeat: (Int) -> Unit,
     onStepFocus: (Int) -> Unit,
@@ -1256,6 +1254,31 @@ private fun MoreSheet(
                     }
                     if (index < state.photoModes.lastIndex) Spacer(Modifier.height(6.dp))
                 }
+            }
+
+            if (!state.isVideo && state.resolutionEntries.isNotEmpty()) {
+                MoreStepperRow(
+                    label = context.getString(R.string.preference_resolution),
+                    value = state.resolutionEntries.getOrNull(state.resolutionIndex).orEmpty(),
+                    canPrev = state.resolutionIndex > 0,
+                    canNext = state.resolutionIndex < state.resolutionEntries.lastIndex,
+                    onPrev = { onStepResolution(-1) },
+                    onNext = { onStepResolution(1) },
+                    tag = "resolution",
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+            }
+            if (state.whiteBalanceEntries.isNotEmpty()) {
+                MoreStepperRow(
+                    label = context.getString(R.string.white_balance),
+                    value = state.whiteBalanceEntries.getOrNull(state.whiteBalanceIndex).orEmpty(),
+                    canPrev = state.whiteBalanceIndex > 0,
+                    canNext = state.whiteBalanceIndex < state.whiteBalanceEntries.lastIndex,
+                    onPrev = { onStepWhiteBalance(-1) },
+                    onNext = { onStepWhiteBalance(1) },
+                    tag = "white_balance",
+                    modifier = Modifier.padding(top = 8.dp),
+                )
             }
 
             if (state.nrModeEntries.isNotEmpty()) {
@@ -1564,6 +1587,18 @@ private fun PausedPreviewOverlay(
     }
 }
 
+/** One labelled position on a stepped slider, expressed as a 0..1 fraction along the track. */
+private data class SliderMilestone(val fraction: Float, val label: String)
+
+/** Pick up to five evenly spaced options (first, quarters, last) to label under a slider. */
+private fun sliderMilestones(labels: List<String>): List<SliderMilestone> {
+    if (labels.isEmpty()) return emptyList()
+    if (labels.size == 1) return listOf(SliderMilestone(0f, labels[0]))
+    val last = labels.lastIndex
+    val indices = listOf(0, last / 4, last / 2, (last * 3) / 4, last).distinct()
+    return indices.map { SliderMilestone(it / last.toFloat(), labels[it]) }
+}
+
 @Composable
 private fun ExposureSlidersPanel(
     snapshot: ExposureUiSnapshot,
@@ -1574,64 +1609,70 @@ private fun ExposureSlidersPanel(
 ) {
     val context = LocalContext.current
     val warning = snapshot.statusColor == OcWarning.toArgb()
-    Surface(
+    val shutterMilestones = remember(snapshot.shutterOptions) {
+        sliderMilestones(snapshot.shutterOptions.map { it.label })
+    }
+    val isoMilestones = remember(snapshot.isoOptions) {
+        sliderMilestones(snapshot.isoOptions.map { it.label })
+    }
+    // No panel background: the sliders sit directly over the viewfinder. Each slider shows step
+    // ticks and milestone labels (shutter speeds / ISO levels) so targets are easy to locate.
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp)
+            .padding(horizontal = 24.dp, vertical = 2.dp)
             .testTag("exposure_panel"),
-        shape = RoundedCornerShape(22.dp),
-        color = Color(0xDA12161C),
-        border = BorderStroke(1.dp, OcStroke),
     ) {
-        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)) {
-            ExposureSliderRow(
-                value = if (snapshot.autoShutter) {
-                    context.getString(R.string.ocui_exposure_shutter_auto_value)
-                } else {
-                    snapshot.shutterValueLabel
-                },
-                auto = snapshot.autoShutter,
-                index = snapshot.shutterIndex,
-                count = snapshot.shutterOptions.size,
-                sliderDescription = context.getString(R.string.ocui_exposure_shutter_section),
-                autoDescription = context.getString(R.string.ocui_exposure_auto_shutter_cd),
-                onToggleAuto = onToggleShutterAuto,
-                onIndexSelected = { idx ->
-                    snapshot.shutterOptions.getOrNull(idx)?.let { option -> onSelectShutter(option.nanoseconds) }
-                },
-                autoTag = "shutter_auto",
-                sliderTag = "shutter_slider",
+        ExposureSliderRow(
+            value = if (snapshot.autoShutter) {
+                context.getString(R.string.ocui_exposure_shutter_auto_value)
+            } else {
+                snapshot.shutterValueLabel
+            },
+            auto = snapshot.autoShutter,
+            index = snapshot.shutterIndex,
+            count = snapshot.shutterOptions.size,
+            milestones = shutterMilestones,
+            sliderDescription = context.getString(R.string.ocui_exposure_shutter_section),
+            autoDescription = context.getString(R.string.ocui_exposure_auto_shutter_cd),
+            onToggleAuto = onToggleShutterAuto,
+            onIndexSelected = { idx ->
+                snapshot.shutterOptions.getOrNull(idx)?.let { option -> onSelectShutter(option.nanoseconds) }
+            },
+            autoTag = "shutter_auto",
+            sliderTag = "shutter_slider",
+        )
+        Spacer(Modifier.height(2.dp))
+        ExposureSliderRow(
+            value = if (snapshot.autoIso) {
+                context.getString(R.string.ocui_exposure_iso_auto_value)
+            } else {
+                snapshot.isoValueLabel
+            },
+            auto = snapshot.autoIso,
+            index = snapshot.isoIndex,
+            count = snapshot.isoOptions.size,
+            milestones = isoMilestones,
+            sliderDescription = context.getString(R.string.ocui_exposure_iso_section),
+            autoDescription = context.getString(R.string.ocui_exposure_auto_iso_cd),
+            onToggleAuto = onToggleIsoAuto,
+            onIndexSelected = { idx ->
+                snapshot.isoOptions.getOrNull(idx)?.let { option -> onSelectIso(option.value) }
+            },
+            autoTag = "iso_auto",
+            sliderTag = "iso_slider",
+        )
+        if (warning && snapshot.panelStatus.isNotEmpty()) {
+            Text(
+                text = snapshot.panelStatus,
+                color = Color(snapshot.statusColor),
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Medium,
+                lineHeight = 13.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 1.dp, bottom = 3.dp),
             )
-            ExposureSliderRow(
-                value = if (snapshot.autoIso) {
-                    context.getString(R.string.ocui_exposure_iso_auto_value)
-                } else {
-                    snapshot.isoValueLabel
-                },
-                auto = snapshot.autoIso,
-                index = snapshot.isoIndex,
-                count = snapshot.isoOptions.size,
-                sliderDescription = context.getString(R.string.ocui_exposure_iso_section),
-                autoDescription = context.getString(R.string.ocui_exposure_auto_iso_cd),
-                onToggleAuto = onToggleIsoAuto,
-                onIndexSelected = { idx ->
-                    snapshot.isoOptions.getOrNull(idx)?.let { option -> onSelectIso(option.value) }
-                },
-                autoTag = "iso_auto",
-                sliderTag = "iso_slider",
-            )
-            if (warning && snapshot.panelStatus.isNotEmpty()) {
-                Text(
-                    text = snapshot.panelStatus,
-                    color = Color(snapshot.statusColor),
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Medium,
-                    lineHeight = 13.sp,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 1.dp, bottom = 3.dp),
-                )
-            }
         }
     }
 }
@@ -1642,6 +1683,7 @@ private fun ExposureSliderRow(
     auto: Boolean,
     index: Int,
     count: Int,
+    milestones: List<SliderMilestone>,
     sliderDescription: String,
     autoDescription: String,
     onToggleAuto: () -> Unit,
@@ -1651,7 +1693,7 @@ private fun ExposureSliderRow(
 ) {
     val context = LocalContext.current
     Row(
-        modifier = Modifier.fillMaxWidth().height(34.dp),
+        modifier = Modifier.fillMaxWidth().padding(vertical = 1.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
@@ -1664,16 +1706,22 @@ private fun ExposureSliderRow(
             modifier = Modifier.width(72.dp),
         )
         Spacer(Modifier.width(4.dp))
-        SteppedSlider(
-            index = index,
-            count = count,
-            dimmed = auto,
-            contentDescription = sliderDescription,
-            onIndexSelected = onIndexSelected,
-            testTag = sliderTag,
-            heightDp = 30,
-            modifier = Modifier.weight(1f),
-        )
+        Column(modifier = Modifier.weight(1f)) {
+            SteppedSlider(
+                index = index,
+                count = count,
+                dimmed = auto,
+                contentDescription = sliderDescription,
+                onIndexSelected = onIndexSelected,
+                testTag = sliderTag,
+                heightDp = 30,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            SliderStepLabels(
+                milestones = milestones,
+                modifier = Modifier.fillMaxWidth().padding(top = 1.dp),
+            )
+        }
         Spacer(Modifier.width(4.dp))
         Box(
             modifier = Modifier
@@ -1695,6 +1743,44 @@ private fun ExposureSliderRow(
                 letterSpacing = 0.4.sp,
                 maxLines = 1,
             )
+        }
+    }
+}
+
+/** Draws milestone labels centred under their slider positions, clamped to the track bounds. */
+@Composable
+private fun SliderStepLabels(
+    milestones: List<SliderMilestone>,
+    modifier: Modifier = Modifier,
+) {
+    if (milestones.isEmpty()) return
+    Layout(
+        content = {
+            milestones.forEach { milestone ->
+                Text(
+                    text = milestone.label,
+                    color = OcTextSecondary,
+                    fontSize = 9.sp,
+                    lineHeight = 11.sp,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+        },
+        modifier = modifier,
+    ) { measurables, constraints ->
+        val placeables = measurables.map { it.measure(Constraints()) }
+        val width = constraints.maxWidth
+        val height = placeables.maxOfOrNull { it.height } ?: 0
+        layout(width, height) {
+            val pad = 12.dp.roundToPx()
+            val usable = (width - 2 * pad).coerceAtLeast(1)
+            placeables.forEachIndexed { index, placeable ->
+                val centerX = pad + milestones[index].fraction * usable
+                val x = (centerX - placeable.width / 2f).roundToInt()
+                    .coerceIn(0, (width - placeable.width).coerceAtLeast(0))
+                placeable.placeRelative(x, 0)
+            }
         }
     }
 }
@@ -1850,6 +1936,24 @@ private fun SteppedSlider(
             size = Size((thumbX - pad).coerceAtLeast(0f), trackHeight),
             cornerRadius = CornerRadius(trackHeight / 2f),
         )
+        // One tick per selectable step under the track; quarter positions are taller so they line
+        // up with the shutter/ISO milestone labels below the slider.
+        val lastIndex = (count - 1).coerceAtLeast(1)
+        val tickWidth = 1.2.dp.toPx()
+        val minorTop = cy + trackHeight / 2f + 2.5.dp.toPx()
+        val minorBottom = minorTop + 3.dp.toPx()
+        val majorBottom = minorBottom + 2.dp.toPx()
+        for (i in 0 until count) {
+            val x = pad + (i / lastIndex.toFloat()) * usable
+            val major = i == 0 || i == lastIndex || i == lastIndex / 4 ||
+                i == lastIndex / 2 || i == (lastIndex * 3) / 4
+            drawLine(
+                color = if (major) Color.White.copy(alpha = 0.9f) else Color.White.copy(alpha = 0.45f),
+                start = Offset(x, minorTop),
+                end = Offset(x, if (major) majorBottom else minorBottom),
+                strokeWidth = tickWidth,
+            )
+        }
         drawCircle(
             color = OcAccent,
             radius = thumbRadius,

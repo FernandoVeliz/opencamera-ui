@@ -206,6 +206,7 @@ class ModernCameraScreenInstrumentedTest {
         waitNode("more_sheet")
         composeRule.onNodeWithTag("photo_mode_std").assertExists()
         composeRule.onNodeWithContentDescription("Standard: Standard single photo").assertExists()
+        composeRule.onNodeWithTag("resolution_next").performScrollTo().assertExists()
         composeRule.onNodeWithTag("timer_next").assertExists()
         composeRule.onNodeWithTag("focus_next").performScrollTo().assertExists()
         composeRule.onNodeWithTag("grid_next").assertExists()
@@ -293,11 +294,15 @@ class ModernCameraScreenInstrumentedTest {
         composeRule.waitUntil(12_000) {
             activity.fragmentManager.findFragmentByTag(PreferenceSubHostFragment.TAG) != null
         }
-        // Back from the hosted sub-screen closes settings and resumes the camera.
+        // Back from the hosted sub-screen returns to the settings hub (not straight to the camera).
         composeRule.runOnUiThread { activity.onBackPressedDispatcher.onBackPressed() }
         composeRule.waitUntil(15_000) {
             activity.fragmentManager.findFragmentByTag(PreferenceSubHostFragment.TAG) == null
         }
+        waitNode("settings_hub")
+        // A second Back, from the hub itself, returns to the camera and resumes the preview.
+        composeRule.onNodeWithTag("settings_back").performScrollTo().performClick()
+        waitNoNode("settings_hub")
         waitNode("modern_more")
         composeRule.waitUntil(25_000) { previewReady() }
 
@@ -306,8 +311,12 @@ class ModernCameraScreenInstrumentedTest {
         waitNode("settings_hub")
         composeRule.onNodeWithTag("settings_item_legacy").performScrollTo().performClick()
         composeRule.waitUntil(12_000) { activity.getPreferenceFragment() != null }
+        // Returning from the legacy root list also lands back on the settings hub.
         composeRule.runOnUiThread { activity.fragmentManager.popBackStackImmediate() }
         composeRule.waitUntil(15_000) { activity.getPreferenceFragment() == null }
+        waitNode("settings_hub")
+        composeRule.onNodeWithTag("settings_back").performScrollTo().performClick()
+        waitNoNode("settings_hub")
         waitNode("modern_more")
         composeRule.waitUntil(25_000) { previewReady() }
     }
