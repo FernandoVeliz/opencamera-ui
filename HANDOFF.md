@@ -1,0 +1,241 @@
+# OpenCam UI — Handoff
+
+_Last updated: 2026-12-29_
+
+## Project in one paragraph
+
+OpenCam UI is an independent GPLv3 Android camera app forked from Open Camera `v1.57.1` (upstream base commit `f8e19e4ec2e4069c3802c44fbaf2960872101e98`). The upstream camera engine is kept, while the camera-facing UI is replaced incrementally with a Jetpack Compose screen. Current fork features: independent Auto/manual shutter speed and ISO, JPG / RAW / JPG+RAW selection, a FOV-derived quick rear-lens row with assignment sheet, a modern Compose camera screen, and a Compose quick-options More sheet. App name and application ID are still placeholders (`OpenCam UI`, `com.example.opencameraui`).
+
+- Repo: <https://github.com/FernandoVeliz/opencamera-ui> (`origin`)
+- Upstream tracking remote: `upstream` → SourceForge Open Camera (read-only tracking)
+- Device: Motorola Edge 50 Pro, Android 14, model `motorola_edge_50_pro`, wireless ADB serial `192.168.100.10:5555`
+
+## IMPORTANT operating constraints
+
+- **Ask the user before running any tests on the phone.** The user explicitly requested this after 2026-12-29. Do not run `connectedDebugAndroidTest`, install APKs, or poke the device with `adb` unless they approve. No tests have been run on the current branch (`feat/photo-mode-descriptions`); only `assembleDebug` / previously `assembleDebugAndroidTest` at an earlier point.
+- Never delete pre-existing user media. In `/sdcard/DCIM/OpenCamera`, the known pre-existing photos include:
+  - `IMG_20261228_195149.jpg`, `IMG_20261228_191553.jpg`, `IMG_20261228_181710.jpg`
+  - Older Dec 25 / Dec 24 / earlier photos and videos. Only remove test files created during your session, and verify with timestamp / before-after listing.
+- Stay-awake must be reverted with `adb shell svc power stayon false` (verify `settings get global stay_on_while_plugged_in` → `0`) after device testing.
+- Restore device state after tests: force-stop test app, default JPG format, Auto exposure, Pause preview off, Auto-level off, Timer `0`, Grid `preference_grid_none`, default quick lenses, rear camera, rotation settings unchanged. (`svc power stayon true` and wireless settings are temporary.)
+- Work on short-lived branches; keep `main` buildable; use PR + CI + squash merge as before.
+
+## Current Git state (local, not pushed)
+
+- `main` is at `d8ec9d9e` (`feat: show exposure sliders in viewfinder and polish More sheet (#16)`), matching `origin/main`.
+- Current local branch: **`feat/photo-mode-descriptions`** (not pushed yet), with two commits:
+  - `6c8cfbdd` — photo-mode descriptions, full-width photo-mode rows, Repeat and Focus steppers, updated Compose test assertions/docs.
+  - `2614ab0a` — NR sub-mode stepper, Compose HUD preference support (`CameraHud`), docs.
+- Working tree should be clean after this handoff file is committed.
+- **Unverified:** the two commits above have only been compiled with `assembleDebug`; `assembleDebugAndroidTest`, unit tests, CI, and all on-device tests are pending user approval. Docs mark new items `In progress` / pending verification.
+
+## Build / environment
+
+- Working directory: `C:\OpenCode Projects\OpenCamera UI` (Windows PowerShell).
+- JDK 17; Android SDK at `$env:ANDROID_HOME`; adb is not on PATH:
+  ```powershell
+  $adb = "$env:ANDROID_HOME\platform-tools\adb.exe"
+  ```
+- Build config:
+  - AGP `9.5.3`, Gradle `9.9.3`, built-in Kotlin / Compose compiler plugin `org.jetbrains.kotlin.plugin.compose` `2.4.21`
+  - `compileSdk = 37`, `compileSdkMinor = 1`; `minSdkVersion = 24` (Compose Material3 requires 24); `targetSdk = 37`
+  - Compose BOM `2026.12.00` (`ui`, `foundation`, `material3`, `runtime`, `activity-compose 1.13.1`); test deps `ui-test-junit4`, `ui-test-manifest`
+  - `gradle.properties`: `org.gradle.jvmargs=-Xmx2048m -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8` (default 512 MB heap thrashed during dexing)
+  - CI `.github/workflows/android.yml` installs `platforms;android-37.1`, runs `./gradlew testDebugUnitTest assembleDebug`
+- `MyDebug.LOG` is `false` in `net.sourceforge.opencamera.MyDebug`; upstream verbose logs are off.
+
+### Wireless ADB connection
+
+USB is normally not connected. Use wireless debugging:
+
+```powershell
+$adb = "$env:ANDROID_HOME\platform-tools\adb.exe"
+& $adb mdns services
+& $adb connect 192.168.100.10:5555
+& $adb devices -l
+$env:ANDROID_SERIAL = '192.168.100.10:5555'
+```
+
+Notes:
+- If `adb connect` reports `actively refused` and `mdns services` is empty, the phone dropped wireless debugging (sleep / Wi-Fi / wireless debugging toggled off). Ask the user to wake/unlock the phone and re-enable Developer options → Wireless debugging on the same Wi-Fi; then reconnect. Ping `192.168.100.10` may still work when ADB port is closed.
+- `ANDROID_SERIAL` selects the wireless device for both `adb` and Gradle `connectedDebugAndroidTest` when set in the same PowerShell invocation.
+- `adb shell input` coordinates below are **physical 1220×2712** pixels (screenshots shown scaled to 900×2000; multiply displayed coords by ~1.356). Density override is 502 dpi.
+
+## Build/test commands (ONLY after the user approves phone testing)
+
+```powershell
+# Compile app only (no tests) — safe-ish local check
+.\gradlew.bat assembleDebug --console=plain
+
+# Full local compile + unit tests + test APK
+.\gradlew.bat testDebugUnitTest assembleDebug assembleDebugAndroidTest --console=plain
+
+# Compose camera tests on the phone (wireless)
+$env:ANDROID_SERIAL = '192.168.100.10:5555'
+.\gradlew.bat connectedDebugAndroidTest `
+  "-Pandroid.testInstrumentationRunnerArguments.class=com.example.opencameraui.ui.compose.ModernCameraScreenInstrumentedTest" `
+  --console=plain
+```
+
+Full on-device suite used previously:
+
+```text
+com.example.opencameraui.ui.compose.ModernCameraScreenInstrumentedTest
+com.example.opencameraui.ui.QuickLensControlInstrumentedTest
+com.example.opencameraui.ui.CaptureFormatControlInstrumentedTest
+com.example.opencameraui.ui.ShutterPriorityControlInstrumentedTest
+com.example.opencameraui.exposure.ShutterPriorityInstrumentedTest
+com.example.opencameraui.lens.LensProbeInstrumentedTest
+```
+
+History before the current branch: **100 JVM unit tests pass**, **10/10 instrumentation tests pass** (3 Compose + 7 existing) on `main` at `d8ec9d9e`. CI green for PRs through #16.
+
+Test results XML: `app/build/outputs/androidTest-results/connected/debug/TEST-motorola edge 50 pro - 14.xml` (device value may be `192.168.100.10_5555` when wireless). Logcat per test: `app/build/outputs/androidTest-results/connected/debug/motorola edge 50 pro - 14/logcat-*.txt`.
+
+### Known test quirks / things likely needing updates on next test run
+
+- Compose state is polled every 110 ms by `CameraScreenBridge`; tests wait for semantics-enabled state (`waitEnabled`) before tapping mode/auto controls to avoid stale disabled clicks. Keep this pattern.
+- `ModernCameraScreenInstrumentedTest` test method name `modernControlsDriveLensSheetExposureSheetAndPopup` is now a misnomer (exposure sheet was removed); keeping the name avoids churn.
+- The current branch updated `ModernCameraScreenInstrumentedTest` (not yet compiled/run) to use `performScrollTo()` before clicking items in the now-longer More sheet, check the description content description `Standard: Standard single photo`, and round-trip Repeat preference. If `performScrollTo` or text matching fails, adjust; More sheet is a scrollable `Column` (not LazyColumn).
+- Current branch adds `CameraHud` testTag `camera_hud`; not yet asserted in tests. HUD uses legacy preference defaults (`show time`, `free memory`, `battery` default true), so with defaults it will display a pill below the top bar. Check this visually on first test pass and decide if layout/position needs tweaking.
+- `ShutterPriorityInstrumentedTest` leaves a captured JPG in `/sdcard/DCIM/OpenCamera`; delete only the newly created file after the run; check `ls -lt /sdcard/DCIM/OpenCamera | head` before/after.
+- `ModernCameraScreenInstrumentedTest` cleans up its own captures; pause-preview test deletes its capture via Trash. It also temporarily sets `preference_pause_preview` true then resets it to false.
+- `connectedDebugAndroidTest` may report `tests="0"` with an offline wireless device; verify `adb devices -l` shows `device` first.
+- `ModernCameraScreenInstrumentedTest.normalizeState()` resets format to JPG, exposure Auto, quick lenses default, and returns to rear camera. It does not reset Timer/Repeat/Grid/Auto-level globally, so the More-sheet test round-trips their current values and restores them.
+
+### Useful manual UI coordinates (physical px, current Compose layout)
+
+- Top row: flash pill `(122,209)`, PHOTO `(415,209)`, VIDEO `(680,209)` approx, format pill `(786,209)` when inline, More `(969,209)`, Settings `(1105,209)`.
+- Bottom: quick-lens pill `0.6x` `(393,1900)`, `1x` `(530,1900)`, `3x` `(670,1900)`, Edit `(778–825,1900)`.
+- Exposure slider panel: Shutter slider around y≈? (below quick lens); AUTO buttons to the right; verify from screenshot before tapping.
+- Shutter `(610,2560)`, switch camera `(1063,2560)`, gallery `(131,2570)`.
+- Coordinates shift with font scale and layout tweaks — always verify via fresh screenshot before scripting taps.
+
+## Fork architecture / file map
+
+### Fork-owned code
+
+| Path | Role |
+| --- | --- |
+| `app/src/main/java/com/example/opencameraui/ui/compose/ModernCameraScreen.kt` | Main Compose camera UI: top bar, format cycle pill, More sheet, lens sheet, format sheet, always-visible exposure sliders, pause overlay, HUD, capture bar, sheets |
+| `.../ui/compose/CameraScreenState.kt` | `CameraScreenState`, `PhotoModeOption`, `CameraScreenBridge` (polls engine, actions for format/lens/exposure/photo mode/timer/repeat/focus/NR/grid/auto-level/HUD) |
+| `.../ui/compose/ModernCameraUi.kt` | `attach(MainActivity)`: clears legacy elevations, adds black cover, brings preview forward, adds `ComposeView` (`R.id.modern_camera_ui`), keeps `popup_container` on top |
+| `.../ui/compose/OpenCamTheme.kt` | Colors: `OcAccent`, `OcBarSurface` 85%, `OcSheetSurface` 88%, `OcMoreSheetSurface` 72%, etc. |
+| `.../ui/ShutterPriorityControlView.kt` | Legacy hidden exposure controller/sheet; exposes `snapshot()`, `toggleShutterAuto()`, `toggleIsoAuto()`, selectAuto/selectShutterSpeed/selectIso/setShutterAuto/setIsoAuto; owns prefs + migration |
+| `.../ui/CaptureFormatControlView.kt` | Legacy hidden format controller; `selectFormat`, `getRequestedFormat`, `getEffectiveFormat`, `isRawAvailable` |
+| `.../ui/QuickLensControlView.kt` | Legacy hidden lens controller/sheet; `selectLens`, `setLensIncluded`, `resetLensDefaults`, `getSelectedLensId` |
+| `.../capture/CaptureFormat.kt` | Enum JPG/RAW/JPG_RAW; pref mapping (`preference_raw_no/only/yes`), `effective()`, `requiresRawPipelineChange()` |
+| `.../lens/*.kt` | `BackLensCatalog`, `QuickLensResolver`, `QuickLensPreferences`, `QuickLensSelection` |
+| `.../exposure/*.kt` | `ShutterPriorityIsoController`, `AutoShutterController`, `PreviewLumaMeter`, `ShutterSpeedOptions`, `IsoOptions`, `ExposureMode`, `ExposureLimit` |
+| `app/src/androidTest/java/com/example/opencameraui/ui/compose/ModernCameraScreenInstrumentedTest.kt` | 3 Compose on-device tests (controls/sheets, format/lens/video/capture, pause preview) |
+| `app/src/androidTest/java/com/example/opencameraui/ui/QuickLensControlInstrumentedTest.java` | Visible legacy lens controller smoke test |
+| `app/src/androidTest/java/com/example/opencameraui/ui/CaptureFormatControlInstrumentedTest.java` | 2 tests: format selector persistence + format switch during shutter priority |
+| `app/src/androidTest/java/com/example/opencameraui/ui/ShutterPriorityControlInstrumentedTest.java` | Four-program UI smoke test |
+| `app/src/androidTest/java/com/example/opencameraui/exposure/ShutterPriorityInstrumentedTest.java` | 2 tests: EV convergence + still capture freeze/resume |
+| `app/src/androidTest/java/com/example/opencameraui/lens/LensProbeInstrumentedTest.java` | Lens catalog/assignment/switching |
+| `docs/compose-camera-screen.md` | Main Compose screen design/status/limitations |
+| `docs/exposure-engine.md` | Exposure controller/Preview behavior, reconfiguration fix, verification |
+| `docs/capture-formats.md`, `docs/lens-selection.md`, `docs/architecture.md`, `docs/testing/edge-50-pro.md` | Feature docs + device checklist/evidence |
+
+### Upstream files modified by the fork (keep changes small)
+
+- `net/sourceforge/opencamera/MainActivity.java`
+  - attaches `ModernCameraUi.attach(this)` after preview/fork controls
+  - `updateModernThumbnailAnimationTarget(x, y, size)` for DrawPreview
+  - `getFreeMemoryMBForHud()` for Compose HUD
+  - `setPhotoModeForCompose(PhotoMode)` mirrors `PopupView.changePhotoMode` prefs + `updateForSettings` (does not show first-use HDR/Panorama info dialogs)
+- `net/sourceforge/opencamera/preview/Preview.java`
+  - fork exposure engine fields/methods: `setExposureControl`, `snapshot`-related getters, shutter/ISO priority loops, baseline calibration, capture freeze/resume
+  - `setupCameraParameters()` calls `deactivateExposureModes(false)` at end so preview-start re-arms exposure program after same-controller reconfiguration (RAW format switch fix)
+  - luma handlers guard non-positive values and deactivate stale state
+- `net/sourceforge/opencamera/ui/DrawPreview.java`
+  - forces legacy HUD time/free-memory/battery/multi-camera-ID flags false (Compose HUD replaces them); keeps ISO/exposure line, RAW badge, guides, focus peaking, zebra, focus brackets, zoom text
+  - `setModernThumbnailAnimationTarget(x,y,size)` + getters; `doThumbnailAnimation()` converts window-space Compose gallery center to Preview canvas local coordinates (`preview.getView().getLocationInWindow`) and uses it as target, falling back to legacy `R.id.gallery`
+- `net/sourceforge/opencamera/MyApplicationInterface.java`
+  - `isRawOnly(photoMode)` returns false when `!preview.supportsRaw()` (RAW-only pref cannot suppress JPEG on unsupported lens/mode)
+- `net/sourceforge/opencamera/cameracontroller/CameraController2.java`
+  - RAW/JPEG targets + `TEMPLATE_MANUAL` handling from fork
+- `app/src/main/res/layout/activity_main.xml`
+  - legacy `QuickLensControlView` (marginBottom 232dp), `CaptureFormatControlView` (186dp), `ShutterPriorityControlView` (132dp) remain in hierarchy under the Compose cover. Compose owns the visible UI now.
+- `app/src/main/res/values/ids.xml` → `modern_camera_ui`
+- `app/src/main/res/values/strings.xml` → `ocui_*` + new `photo_mode_desc_*` strings.
+
+### Compose screen behavior summary
+
+- **Z-order:** legacy controls → black cover `View` (clickable) → real `Preview` container brought to front → `ComposeView` → `popup_container` on top (legacy popup no longer opened from camera screen). Legacy `View.elevation` cleared recursively so elevated hints do not bleed through cover.
+- **Top bar (40 dp controls):** flash pill (`Preview.cycleFlash`), `PHOTO | VIDEO` mode switch (`clickedSwitchVideo`), inline format pill beside it only in Photo mode (`JPG ›` / `RAW ›` / `JPG+RAW ›`; tap cycles JPG→RAW→JPG+RAW→JPG, long-press opens Capture format sheet with 3 options), More (Compose sheet), Settings (`clickedSettings` opens upstream `SettingsActivity`).
+- **Format stability:** `CameraScreenBridge` caches last effective format/RAW availability while `getCameraController() == null` and returns requested raw format during the gap, so the pill neither disappears nor flashes during lens switches. `formatVisible = !isVideo`.
+- **Exposure:** always-visible slider panel (`exposure_panel`) in Photo mode with two rows: `S Auto`/`1/60s` + custom slider + small `AUTO` button; `ISO Auto`/`ISO 400` + slider + `AUTO`. No header/description; amber warning line only when `statusColor == OcWarning`. Uses `ExposureUiSnapshot` from `ShutterPriorityControlView.snapshot()`.
+- **Quick lenses:** pill from `MainActivity.getQuickBackLenses()`; Edit opens lens sheet using `getAvailableBackQuickLenses()` / `setLensIncluded()` / `resetLensDefaults`; `QuickLensSelection` keeps at least one and falls back to primary.
+- **More options sheet:** transparent (~72% `OcMoreSheetSurface`), 40 dp rows:
+  - photo modes full-width list with full label + brief description; selected row teal; calls `MainActivity.setPhotoModeForCompose`; only in Photo mode
+  - `NR Mode` stepper only in Noise Reduction photo mode (`getNRMode`/`setNRMode` + `preview.setupBurstMode`)
+  - `Timer` stepper (`preference_timer`), `Focus` stepper (`Preview.updateFocus`), `Repeat` stepper (`preference_burst_mode`, Photo mode), `Grid` stepper (`preference_grid`, calls `DrawPreview.updateSettings()`), `Auto-level` row (40 dp, custom 20 dp check box; `preference_auto_stabilise`, `DrawPreview.updateSettings()`), `All settings…` → `SettingsActivity`.
+- **Capture bar:** gallery thumbnail copied from `MainActivity.gallery_bitmap` (reference-change copy), Canvas shutter (white disc/red video; record/stop), switch camera. Gallery button reports `onGloballyPositioned` bounds for thumbnail animation target.
+- **Pause preview:** when `Preview.isPreviewPaused()` true, normal controls hidden; Compose overlay shows `Tap the preview to continue` + Trash (`clickedTrash`) / Share (`clickedShare`) once `getNRealImagesToSave() == 0`, else `Saving…`.
+- **HUD:** `CameraHud` pill top-left just below top bar (`padding(start=12, top=66)`), testTag `camera_hud`, reads legacy prefs `preference_show_time`, `preference_free_memory`, `preference_show_battery`, `preference_show_camera_id` (multi-cam only). Time updates every 1 s; battery via sticky `ACTION_BATTERY_CHANGED` every 15 s; free storage via `MainActivity.getFreeMemoryMBForHud()` on `Dispatchers.IO` every 15 s. Hidden with sheet/paused.
+- **Preview canvases:** fake toast messages from upstream (e.g. Flash Auto) still draw on preview. Legacy yellow `ISO … 1/…s` / `RAW ONLY` line still drawn by DrawPreview on preview top-left; Compose HUD sits above it in black gap.
+- **Threading:** `CameraScreenBridge.readState()` polled every 110 ms on main via `LaunchedEffect`; no StateFlow yet.
+
+## Feature history (merged to main)
+
+| PR | Commit | Summary |
+| --- | --- | --- |
+| #1–#7 | earlier | repo/license/docs, CI, exposure controller + loops, lens engine, visible exposure pill/sheet with Auto toggles + one-third-stop sliders, translucent no-dim exposure sheet, on-device validation |
+| #8 | `3ef24555` | visible JPG / RAW / JPG+RAW selector; RAW-only reuses upstream internal JPEG thumbnail but saves only DNG; paired names; `isRawOnly` non-RAW guard |
+| #9 | `9ecdd4c1` | re-arm exposure loops after `setupCameraParameters` reconfiguration (RAW format switch during shutter priority crash fix) |
+| #10 | `43a37738` | visible quick rear-lens row (`0.6x · 1x · 3x` + Edit) + assignment sheet, active-lens fallback, persistence, compatibility with shutter priority, RAW survival across lens switch |
+| #11 | `df1f1332` | modern Compose camera screen over real preview (cover/clear elevations), quick lens/format/exposure controls as Compose, legacy views become controllers, viewfinder gestures pass through, HUD trim, minSdk 24 / compileSdk 37.1 |
+| #12 | `b56e8bfb` | top `CAPTURE FORMAT` cycle pill / long-press dialog; stable across lens switches; thumbnail animation target bottom-left; Compose pause preview Trash/Share |
+| #13 | `077ad9c8` | removed `CAPTURE FORMAT` caption; placed format pill beside PHOTO/VIDEO; tightened spacing |
+| #14 | `7640c05e` | 40 dp top bar controls; Compose More sheet (photo modes, Timer, Grid, Auto-level, All settings); `setPhotoModeForCompose` |
+| #15 | `4c860ee1` | fix mode-switch row `fillMaxSize()`→`fillMaxHeight()` width regression; More Auto-level live pref toggle; test waits; verified 10/10 device tests |
+| #16 | `d8ec9d9e` | always-visible exposure sliders (retire pill/sheet), single-line labels + small AUTO buttons + warning-only status; More Auto-level 40 dp (custom checkbox); More 72% transparent; 10/10 device tests pass |
+
+## Current branch changes (`feat/photo-mode-descriptions`, local only)
+
+- Photo modes in More become full-width 40 dp rows with **full labels** and **brief descriptions** (`photo_mode_desc_*` strings). Rows still have `testTag("photo_mode_<short key>")` and content description `"<label>: <description>"`.
+- More sheet expanded with **Repeat** (Photo mode), **Focus** (filtered supported focus modes; hidden in Focus Bracketing), and **NR Mode** (only when Noise Reduction photo mode active) steppers, all 40 dp.
+- New `CameraHud` Compose pill + `MainActivity.getFreeMemoryMBForHud()`; legacy HUD prefs now honored in Compose.
+- `ModernCameraScreenInstrumentedTest` updated (not compiled/executed on device yet): More sheet now uses `performScrollTo()` before clicks, checks `Standard: Standard single photo` content description, round-trips Repeat through `preference_burst_mode`, uses `performScrollTo` for `sheet_done`; existing tests unchanged.
+- Docs updated (README, compose doc, architecture, edge-50-pro testing checklist rows marked `In progress` pending phone verification).
+
+**First things to do once phone testing is approved:**
+1. Compile test APK: `.\gradlew.bat assembleDebugAndroidTest` (may reveal import/API issues in test updates, e.g. `performScrollTo` import).
+2. Run unit tests (`testDebugUnitTest`, expect 100) and Compose test class, then full 10-test suite over wireless.
+3. Likely visual checks: More sheet now scrolls due extra rows and descriptions; check selected-row contrast; check HUD pill visibility/position with default prefs (time/battery/free storage true) in photo + video mode and with each toggle off; check top-row spacing still fits widest `JPG+RAW` with font scale; check Repeat/Focus steppers actually change camera focus/repeat; check NR Mode appears only in NR photo mode.
+4. Fix anything failing; update docs/testing rows from `In progress` to `Pass`; remove test captures; reset prefs/stay-awake; push branch, open PR, wait CI, squash merge, pull main.
+
+## Remaining backlog (priority order)
+
+1. **Verify current branch on phone and merge** (details above).
+2. **Compose-native Settings home** — Settings button still opens legacy `SettingsActivity`; More has `All settings…` shortcut. Options: build a Compose settings hub that lists categories and launches existing preference screens/fragments, then migrate category screens incrementally. Keep all upstream settings reachable throughout.
+3. **Remaining More-sheet parity** — legacy popup still has resolution/aspect stepper, ISO and white-balance shortcut icon rows (and some focus/ISO/WB wheel UI), which are only reachable through Settings currently. Add resolution/aspect and ISO/WB shortcuts carefully using upstream APIs (`Preview` / controller methods) or document as intentionally Settings-only.
+4. **Legacy controller cleanup + polling → StateFlow/callback** — hidden legacy views `ShutterPriorityControlView`, `CaptureFormatControlView`, `QuickLensControlView` still own prefs/state and poll at 150 ms under the cover; `CameraScreenBridge` polls at 110 ms. Extract pure controller/state objects, remove hidden XML views/polling where safe, or introduce StateFlow exposed from a shared controller. High refactor risk; do after UI parity.
+5. **Landscape / tablet layout checks** — device default orientation is `SCREEN_ORIENTATION_SENSOR` (doesn't follow locked rotation when flat), so rotating via adb settings did not test landscape previously. Needs physical rotation or a way to force orientation; check top bar/second row and bottom stack fit/scroll.
+6. **Share chooser manual check** — pause preview Trash is instrumented-tested; Share button presence is asserted but the system chooser was not manually exercised.
+7. **Optional polish** — expose full legacy `PopupView` removal cleanup/code deletion if desired, evaluate HUD defaults/clutter, possible dynamic color/theme adjustments, add tests for new HUD pill and description semantics after approval.
+
+## Known constraints / gotchas
+
+- `MainActivity` uses `SCREEN_ORIENTATION_SENSOR` when `lock_to_landscape == false` (default); adb `settings put system user_rotation`/`wm user-rotation lock` did not rotate the app while physically flat. Restore `settings put system user_rotation 0` & `accelerometer_rotation 0` if changed.
+- Legacy View elevation caused ghost overlays until `ModernCameraUi.clearElevation` recursively sets `elevation=0`, `translationZ=0`; keep this if touching root views.
+- `ModeSwitch` row must use `fillMaxHeight()` (not `fillMaxSize()`) inside its `Surface`; `fillMaxSize` caused it to stretch full width and cover format/flash pills (found in PR #15).
+- Compose `height(...)` rows containing 2-line stacked Text clipped at device font scale in the earlier exposure sheet; exposure slider rows use single-line labels (`S Auto`, `ISO Auto`) and warning-only second line. Keep text layouts single-line in fixed-height chips.
+- More sheet row heights are intentionally uniform 40 dp (photo mode rows, Timer, Focus, Repeat, NR, Grid, Auto-level, All settings). Don't let Material Checkbox/Switch force taller rows unless updating all rows consistently.
+- `MoreSheet` uses `verticalScroll`; Compose tests need `performScrollTo()` on lower controls.
+- More sheet background `OcMoreSheetSurface = 0xB812161C` (~72%); other sheets `OcSheetSurface = 0xE012161C` (~88%) — do not confuse.
+- `Preview.getSupportedFocusValues()` can return null; `focusOptions()` handles it. Focus row hidden in `FocusBracketing`.
+- `CameraHud` `onNodeWithTag("camera_hud")` exists only when at least one legacy HUD pref is true; defaults are true in upstream preferences. If user/device prefs had been changed, check `shared_prefs/com.example.opencameraui_preferences.xml`.
+- Device prefs inspection:
+  ```powershell
+  & $adb -s $env:ANDROID_SERIAL shell "run-as com.example.opencameraui cat shared_prefs/com.example.opencameraui_preferences.xml"
+  ```
+- Captured media cleanup:
+  ```powershell
+  & $adb -s $env:ANDROID_SERIAL shell "rm -f /sdcard/DCIM/OpenCamera/<file>"
+  & $adb -s $env:ANDROID_SERIAL shell "am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/DCIM/OpenCamera/<file>"
+  ```
+  (only for files created by your session; confirm with `ls -lt`).
+- Gradle may print a nonzero exit code in PowerShell even when `BUILD SUCCESSFUL` due to native stderr routing in this shell; check actual `BUILD SUCCESSFUL` text/result.
+- Device state at handoff (from last test cleanup before current branch): JPG, Auto exposure, Pause preview off, Auto-level off, Timer 0, Grid none, default quick lenses, rear camera, stay-awake 0, app force-stopped. Installed APK corresponds to PR #16 (`d8ec9d9e`), **not** the current local branch. Wireless ADB may be connected or asleep; ask user before touching phone.
