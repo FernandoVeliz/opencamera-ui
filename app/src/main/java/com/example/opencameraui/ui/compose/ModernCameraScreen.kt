@@ -292,12 +292,11 @@ private fun ModernTopBar(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    Column(
+    Box(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .padding(horizontal = 10.dp, vertical = 10.dp),
     ) {
-        Box(modifier = Modifier.fillMaxWidth()) {
             if (state.supportsFlash) {
                 val flashCd = context.getString(R.string.ocui_modern_flash_cd, state.flashLabel)
                 Surface(
@@ -333,13 +332,27 @@ private fun ModernTopBar(
                 }
             }
 
-            ModeSwitch(
-                isVideo = state.isVideo,
-                enabled = state.ready && !state.isVideoRecording && !state.isBusy,
-                onPhotoMode = onPhotoMode,
-                onVideoMode = onVideoMode,
+            Row(
                 modifier = Modifier.align(Alignment.Center),
-            )
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                ModeSwitch(
+                    isVideo = state.isVideo,
+                    enabled = state.ready && !state.isVideoRecording && !state.isBusy,
+                    onPhotoMode = onPhotoMode,
+                    onVideoMode = onVideoMode,
+                )
+                // Capture format sits next to PHOTO/VIDEO and is shown only in photo mode.
+                // Tap cycles the three formats; holding opens the three-option dialog.
+                if (state.formatVisible) {
+                    Spacer(Modifier.width(4.dp))
+                    FormatCyclePill(
+                        format = state.effectiveFormat,
+                        onClick = onFormatCycle,
+                        onLongClick = onFormatLongPress,
+                    )
+                }
+            }
 
             Row(
                 modifier = Modifier.align(Alignment.CenterEnd),
@@ -351,7 +364,7 @@ private fun ModernTopBar(
                     onClick = onMore,
                     modifier = Modifier.testTag("modern_more"),
                 )
-                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.width(6.dp))
                 RoundIconButton(
                     iconRes = R.drawable.settings,
                     contentDescription = context.getString(R.string.ocui_modern_settings_cd),
@@ -360,21 +373,7 @@ private fun ModernTopBar(
                 )
             }
         }
-
-        // Capture format stays at the top and remains visible while lenses/modes reconfigure.
-        // Tap cycles the three formats; holding opens the three-option dialog.
-        if (state.formatVisible) {
-            Spacer(Modifier.height(6.dp))
-            Row(modifier = Modifier.fillMaxWidth()) {
-                FormatCyclePill(
-                    format = state.effectiveFormat,
-                    onClick = onFormatCycle,
-                    onLongClick = onFormatLongPress,
-                )
-            }
-        }
     }
-}
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -406,18 +405,9 @@ private fun FormatCyclePill(
         border = BorderStroke(1.dp, OcStroke),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 12.dp),
+            modifier = Modifier.padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                text = context.getString(R.string.ocui_format_dialog_title).uppercase(),
-                color = OcTextSecondary,
-                fontSize = 9.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 0.8.sp,
-                maxLines = 1,
-            )
-            Spacer(Modifier.width(6.dp))
             Text(
                 text = label,
                 color = if (format == CaptureFormat.JPG) OcTextPrimary else OcAccent,
@@ -528,7 +518,7 @@ private fun ModeSegment(
             )
             .semantics { this.contentDescription = contentDescription }
             .testTag(testTag)
-            .padding(horizontal = 11.dp, vertical = 7.dp),
+            .padding(horizontal = 7.dp, vertical = 7.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(

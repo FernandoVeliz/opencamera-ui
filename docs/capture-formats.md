@@ -49,7 +49,7 @@ Unit coverage: `CaptureFormatTest` (10 tests).
 
 Compose interaction (2026-12-29):
 
-- The top pill shows `CAPTURE FORMAT <JPG|RAW|JPG+RAW> ›` whenever the app is not in video mode (independent of camera-controller readiness).
+- The top pill sits next to the `PHOTO / VIDEO` switch (no caption label), shows the current format as `JPG ›`, `RAW ›`, or `JPG+RAW ›`, and is visible only in Photo mode (independent of camera-controller readiness).
 - **Tap cycles** `JPG → RAW → JPG+RAW → JPG`. The bridge caches the last effective format and RAW availability while the controller is momentarily absent during lens/mode reconfiguration, so the label does not disappear or flash `JPG`.
 - **Hold (long press)** opens a translucent **Capture format** sheet containing the three-segment `JPG / RAW / JPG+RAW` selector (the previous always-visible pill look). RAW options are dimmed and explain themselves when the active lens or photo mode disallows RAW. Tapping an accepted option applies it and closes the sheet.
 - The legacy `CaptureFormatControlView` pill described below remains in the XML layout under the cover as the controller/persistence owner; its rules are shared by both surfaces.
