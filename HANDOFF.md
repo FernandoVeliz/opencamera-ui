@@ -29,7 +29,7 @@ OpenCam UI is an independent GPLv3 Android camera app forked from Open Camera `v
   - `648803c5` — handoff docs.
 - Local branch **`feat/compose-settings-hub`** (not pushed; stacked on `feat/photo-mode-descriptions`), with commits:
   - `051f159a` — Compose settings hub (`SettingsHub` in `ModernCameraScreen.kt`), `MainActivity.openSettingsSubScreen()` + `PreferenceSubHostFragment`, 29 hub strings, new instrumentation test `settingsHubOpensLegacyCategoriesAndReturnsToCamera`, docs updated.
-  - `6ca08e53` — handoff update for local verification + hub.
+  - `6ca08e53` — handoff update for local verification + hub (plus a later handoff follow-up commit).
   - `c8b45513` — `openSettingsSubScreen()` calls `KeyguardUtils.requireKeyguard()` like `clickedSettings()` before opening the hosted category.
 - **Local verification done (2026-12-29, no device):** on `feat/compose-settings-hub`, `.\gradlew.bat testDebugUnitTest assembleDebug assembleDebugAndroidTest` → `BUILD SUCCESSFUL`; **128 JVM unit tests pass** (100 fork + 28 upstream), debug app APK and androidTest APK both compile.
 - **On-device verification pending user approval:** on 2026-12-29 the user declined phone testing ("No, work locally only"), so nothing on either branch has been run on the phone since `main` at `d8ec9d9e`. Docs mark new items `In progress` / pending verification. No phone/adb commands were run.
