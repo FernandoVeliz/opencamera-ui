@@ -11,7 +11,7 @@ Two capabilities are the focus of the fork:
 
 ## Project status
 
-Early development. The app builds with the placeholder identity and the legacy Open Camera UI is still the main screen. A visible **Auto / Shutter priority** exposure pill and bottom-sheet panel now sit on top of that screen, backed by the Camera2 shutter-priority ISO loop validated on the Motorola Edge 50 Pro. The full replacement camera screen, visible quick-lens row, and JPG/RAW format selector are next; the simplified rear lens API is already implemented and ready for that UI.
+Early development. The app builds with the placeholder identity and the legacy Open Camera UI is still the main screen. A visible **Exposure** pill and bottom sheet now sit on top of that screen. Shutter speed and ISO each have an **Auto** toggle and a one-third-stop slider, giving four programs: Auto/Auto native AE, manual shutter + auto ISO (shutter priority), auto shutter + manual ISO (ISO priority), and full manual. The full replacement camera screen, visible quick-lens row, and JPG/RAW format selector are next; the simplified rear lens API is already implemented and ready for that UI.
 
 - [x] Fork imported with full upstream history
 - [x] Upstream remote and project remote configured
@@ -24,7 +24,9 @@ Early development. The app builds with the placeholder identity and the legacy O
 - [x] Camera2 enabled by default in the fork
 - [x] Rear lens catalog, field-of-view labels, assignable quick-lens preferences, and selection API
 - [x] On-device quick-lens switching verified for physical lenses 2, 3, and 5 (0.6x, 1x, 3x)
-- [x] Visible Auto / Shutter priority exposure pill and sheet on the current camera screen, with persisted selection
+- [x] Visible Exposure pill and sheet with independent Auto toggles and third-stop slider scales for shutter speed and ISO
+- [x] Engine support for shutter priority (auto ISO), ISO priority (auto shutter), and full manual exposure, with persisted selections
+- [ ] On-device validation of the slider UI, ISO-priority loop, and full-manual path (unit tests and compilation pass; device was disconnected before this change)
 - [ ] JPG / RAW / JPG + RAW capture pipeline
 - [ ] Modern camera screen with visible quick-lens controls and the redesigned exposure sheet
 - [ ] Advanced settings home

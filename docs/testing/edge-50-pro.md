@@ -75,6 +75,8 @@ Physical ID `2` matches the logical camera `0` focal length and aperture, so it 
 
 Status values: `Not run`, `In progress`, `Pass`, `Fail`, `Blocked`.
 
+The five `Visible control` passes below belong to the first pill + preset-button sheet. The four-program slider sheet that replaced it has not been run on-device yet (see the `Slider UI` rows).
+
 | Area | Test | Status |
 | --- | --- | --- |
 | Baseline | App launches without crash under placeholder ID | Pass (2026-12-28) |
@@ -100,6 +102,14 @@ Status values: `Not run`, `In progress`, `Pass`, `Fail`, `Blocked`.
 | Visible control | Selecting a preset and switching Auto <-> Shutter priority works from the sheet | Pass (manual UI: 1/125s selected, warning and ready states observed; Auto restored native AE) |
 | Visible control | Selection persists across app restart | Pass (restart restored 1/125s and converged at ISO 6400; 1/60s restart restored at ISO 3200) |
 | Visible control | Range-limit warning shown in sheet | Pass (amber `Too bright at 1/125s — try a faster shutter` observed during a scene brightness change) |
+| Slider UI | Sheet renders two Auto toggles and one-third-stop sliders for shutter and ISO | Blocked — device disconnected before this iteration |
+| Slider UI | Full Auto -> drag shutter slider -> shutter priority activates, converges/warns | Blocked (unit-tested only) |
+| Slider UI | Full Auto -> drag ISO slider -> ISO priority activates with fixed ISO | Blocked (unit-tested only) |
+| Slider UI | Both sliders manual -> full manual applies exact shutter and ISO | Blocked |
+| Slider UI | AUTO toggles restore automatic control and all four program transitions work | Blocked |
+| Slider UI | Old `preference_shutter_priority_*` values migrate into the new four preference keys | Blocked |
+| Slider UI | Slider ranges and endpoint labels update per lens (main 100-25500 ISO; ultra-wide/tele 100-1600) | Blocked |
+| Slider UI | Selections persist across activity and app restart | Blocked |
 | Format | JPG only -> one `.jpg` file | Not run |
 | Format | RAW only -> one `.dng` file, no `.jpg` | Not run |
 | Format | JPG + RAW -> paired `.jpg` and `.dng` with matching names | Not run |
