@@ -1,6 +1,10 @@
 package com.example.opencameraui.ui.compose
 
+import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Bitmap
+import android.os.BatteryManager
+import android.text.format.DateFormat
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -81,9 +85,13 @@ import androidx.compose.ui.unit.sp
 import com.example.opencameraui.capture.CaptureFormat
 import com.example.opencameraui.lens.QuickLens
 import com.example.opencameraui.ui.ExposureUiSnapshot
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withContext
 import net.sourceforge.opencamera.R
+import java.util.Date
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -174,6 +182,14 @@ fun ModernCameraScreen(bridge: CameraScreenBridge) {
                     modifier = Modifier.align(Alignment.TopCenter),
                 )
 
+                // Optional HUD honouring the legacy show-time / free-memory / battery /
+                // multi-camera-ID preferences.
+                CameraHud(
+                    state = current,
+                    bridge = bridge,
+                    modifier = Modifier.align(Alignment.TopStart).padding(start = 12.dp, top = 66.dp),
+                )
+
                 // Bottom stack -----------------------------------------------------------
                 Column(
                     modifier = Modifier
@@ -249,6 +265,9 @@ fun ModernCameraScreen(bridge: CameraScreenBridge) {
                     state = current,
                     onPhotoMode = { prefValue -> bridge.setPhotoMode(prefValue) },
                     onStepTimer = { delta -> bridge.stepTimer(delta) },
+                    onStepRepeat = { delta -> bridge.stepRepeat(delta) },
+                    onStepFocus = { delta -> bridge.stepFocus(delta) },
+                    onStepNrMode = { delta -> bridge.stepNrMode(delta) },
                     onStepGrid = { delta -> bridge.stepGrid(delta) },
                     onToggleAutoStabilise = { bridge.toggleAutoStabilise() },
                     onAllSettings = {
@@ -284,6 +303,76 @@ fun ModernCameraScreen(bridge: CameraScreenBridge) {
 }
 
 // ----- Top bar ----------------------------------------------------------------------------------
+
+@Composable
+private fun CameraHud(
+    state: CameraScreenState,
+    bridge: CameraScreenBridge,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val showTime = state.hudShowTime
+    val showBattery = state.hudShowBattery
+    val showFreeMemory = state.hudShowFreeMemory
+    val cameraId = state.hudCameraId
+    var timeText by remember { mutableStateOf("") }
+    var batteryText by remember { mutableStateOf("") }
+    var freeText by remember { mutableStateOf("") }
+
+    LaunchedEffect(showTime) {
+        if (!showTime) return@LaunchedEffect
+        while (isActive) {
+            timeText = DateFormat.getTimeFormat(context).format(Date())
+            delay(1000)
+        }
+    }
+    LaunchedEffect(showBattery) {
+        if (!showBattery) return@LaunchedEffect
+        while (isActive) {
+            val status = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            val level = status?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+            val scale = status?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
+            batteryText = if (level >= 0 && scale > 0) "${level * 100 / scale}%" else ""
+            delay(15_000)
+        }
+    }
+    LaunchedEffect(showFreeMemory) {
+        if (!showFreeMemory) return@LaunchedEffect
+        while (isActive) {
+            val freeMb = withContext(Dispatchers.IO) { bridge.activity.getFreeMemoryMBForHud() }
+            freeText = if (freeMb >= 0) {
+                String.format(Locale.US, "%.1f %s", freeMb / 1024f, context.getString(R.string.gb_abbreviation))
+            } else {
+                ""
+            }
+            delay(15_000)
+        }
+    }
+
+    val parts = ArrayList<String>(4)
+    if (showTime && timeText.isNotEmpty()) parts.add(timeText)
+    if (cameraId != null) parts.add(cameraId)
+    if (showBattery && batteryText.isNotEmpty()) parts.add(batteryText)
+    if (showFreeMemory && freeText.isNotEmpty()) {
+        parts.add(context.getString(R.string.free_memory) + " " + freeText)
+    }
+    if (parts.isEmpty()) return
+    Surface(
+        modifier = modifier.testTag("camera_hud"),
+        shape = CircleShape,
+        color = OcBarSurface,
+        border = BorderStroke(1.dp, OcStroke),
+    ) {
+        Text(
+            text = parts.joinToString("  ·  "),
+            color = OcTextPrimary,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+        )
+    }
+}
 
 @Composable
 private fun ModernTopBar(
@@ -878,6 +967,9 @@ private fun MoreSheet(
     state: CameraScreenState,
     onPhotoMode: (String) -> Unit,
     onStepTimer: (Int) -> Unit,
+    onStepRepeat: (Int) -> Unit,
+    onStepFocus: (Int) -> Unit,
+    onStepNrMode: (Int) -> Unit,
     onStepGrid: (Int) -> Unit,
     onToggleAutoStabilise: () -> Unit,
     onAllSettings: () -> Unit,
@@ -915,43 +1007,61 @@ private fun MoreSheet(
                     letterSpacing = 1.1.sp,
                     modifier = Modifier.padding(top = 18.dp, bottom = 8.dp),
                 )
-                for (row in state.photoModes.chunked(2)) {
+                for ((index, option) in state.photoModes.withIndex()) {
+                    val selected = option.selected
+                    val shortKey = option.prefValue.removePrefix("preference_photo_mode_")
                     Row(
-                        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        for (option in row) {
-                            val selected = option.selected
-                            val shortKey = option.prefValue.removePrefix("preference_photo_mode_")
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(40.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(if (selected) OcAccent else OcRaised)
-                                    .clickable(enabled = !selected, role = Role.RadioButton) { onPhotoMode(option.prefValue) }
-                                    .semantics {
-                                        contentDescription = option.label
-                                        this.selected = selected
-                                    }
-                                    .testTag("photo_mode_$shortKey")
-                                    .padding(horizontal = 8.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    text = option.label,
-                                    color = if (selected) OcOnAccent else OcTextPrimary,
-                                    fontSize = 12.sp,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                                    maxLines = 1,
-                                )
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(40.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (selected) OcAccent else OcRaised)
+                            .clickable(enabled = !selected, role = Role.RadioButton) {
+                                onPhotoMode(option.prefValue)
                             }
-                        }
-                        if (row.size == 1) Spacer(Modifier.weight(1f))
+                            .semantics {
+                                contentDescription = "${option.label}: ${option.description}"
+                                this.selected = selected
+                            }
+                            .testTag("photo_mode_$shortKey")
+                            .padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = option.label,
+                            color = if (selected) OcOnAccent else OcTextPrimary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.width(122.dp),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = option.description,
+                            color = if (selected) OcOnAccent.copy(alpha = 0.86f) else OcTextSecondary,
+                            fontSize = 10.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
                     }
+                    if (index < state.photoModes.lastIndex) Spacer(Modifier.height(6.dp))
                 }
             }
 
+            if (state.nrModeEntries.isNotEmpty()) {
+                MoreStepperRow(
+                    label = context.getString(R.string.preference_nr_mode),
+                    value = state.nrModeEntries.getOrNull(state.nrModeIndex).orEmpty(),
+                    canPrev = state.nrModeIndex > 0,
+                    canNext = state.nrModeIndex < state.nrModeEntries.lastIndex,
+                    onPrev = { onStepNrMode(-1) },
+                    onNext = { onStepNrMode(1) },
+                    tag = "nr_mode",
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+            }
             Spacer(Modifier.height(4.dp))
             MoreStepperRow(
                 label = context.getString(R.string.preference_timer),
@@ -963,6 +1073,30 @@ private fun MoreSheet(
                 tag = "timer",
                 modifier = Modifier.padding(top = 8.dp),
             )
+            if (state.focusEntries.isNotEmpty()) {
+                MoreStepperRow(
+                    label = context.getString(R.string.focus_mode),
+                    value = state.focusEntries.getOrNull(state.focusIndex).orEmpty(),
+                    canPrev = state.focusIndex > 0,
+                    canNext = state.focusIndex < state.focusEntries.lastIndex,
+                    onPrev = { onStepFocus(-1) },
+                    onNext = { onStepFocus(1) },
+                    tag = "focus",
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+            }
+            if (!state.isVideo && state.repeatEntries.isNotEmpty()) {
+                MoreStepperRow(
+                    label = context.getString(R.string.preference_burst_mode),
+                    value = state.repeatEntries.getOrNull(state.repeatIndex).orEmpty(),
+                    canPrev = state.repeatIndex > 0,
+                    canNext = state.repeatIndex < state.repeatEntries.lastIndex,
+                    onPrev = { onStepRepeat(-1) },
+                    onNext = { onStepRepeat(1) },
+                    tag = "repeat",
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+            }
             MoreStepperRow(
                 label = context.getString(R.string.grid),
                 value = state.gridEntries.getOrNull(state.gridIndex).orEmpty(),

@@ -19,6 +19,7 @@ import net.sourceforge.opencamera.preview.Preview
 data class PhotoModeOption(
     val prefValue: String,
     val label: String,
+    val description: String,
     val selected: Boolean,
 )
 
@@ -46,10 +47,20 @@ data class CameraScreenState(
     val photoModes: List<PhotoModeOption> = emptyList(),
     val timerEntries: List<String> = emptyList(),
     val timerIndex: Int = 0,
+    val repeatEntries: List<String> = emptyList(),
+    val repeatIndex: Int = 0,
+    val focusEntries: List<String> = emptyList(),
+    val focusIndex: Int = 0,
+    val nrModeEntries: List<String> = emptyList(),
+    val nrModeIndex: Int = 0,
     val gridEntries: List<String> = emptyList(),
     val gridIndex: Int = 0,
     val supportsAutoStabilise: Boolean = false,
     val autoStabilise: Boolean = false,
+    val hudShowTime: Boolean = false,
+    val hudShowFreeMemory: Boolean = false,
+    val hudShowBattery: Boolean = false,
+    val hudCameraId: String? = null,
 )
 
 /**
@@ -67,30 +78,57 @@ class CameraScreenBridge(
 ) {
     private val timerEntries = activity.resources.getStringArray(R.array.preference_timer_entries).toList()
     private val timerValues = activity.resources.getStringArray(R.array.preference_timer_values).toList()
+    private val repeatEntries = activity.resources.getStringArray(R.array.preference_burst_mode_entries).toList()
+    private val repeatValues = activity.resources.getStringArray(R.array.preference_burst_mode_values).toList()
     private val gridEntries = activity.resources.getStringArray(R.array.preference_grid_entries).toList()
     private val gridValues = activity.resources.getStringArray(R.array.preference_grid_values).toList()
+    private val allFocusValues = activity.resources.getStringArray(R.array.focus_mode_values).toList()
+    private val allFocusEntries = activity.resources.getStringArray(R.array.focus_mode_entries).toList()
+    private val nrModeEntries = activity.resources.getStringArray(R.array.preference_nr_mode_entries).toList()
+    private val nrModeValues = activity.resources.getStringArray(R.array.preference_nr_mode_values).toList()
 
     private data class PhotoModeDef(
         val mode: MyApplicationInterface.PhotoMode,
         val prefValue: String,
         val labelRes: Int,
+        val descriptionRes: Int,
     )
 
     private val photoModeDefs = listOf(
-        PhotoModeDef(MyApplicationInterface.PhotoMode.Standard, "preference_photo_mode_std", R.string.photo_mode_standard),
-        PhotoModeDef(MyApplicationInterface.PhotoMode.NoiseReduction, "preference_photo_mode_noise_reduction", R.string.photo_mode_noise_reduction),
-        PhotoModeDef(MyApplicationInterface.PhotoMode.DRO, "preference_photo_mode_dro", R.string.photo_mode_dro),
-        PhotoModeDef(MyApplicationInterface.PhotoMode.HDR, "preference_photo_mode_hdr", R.string.photo_mode_hdr),
-        PhotoModeDef(MyApplicationInterface.PhotoMode.Panorama, "preference_photo_mode_panorama", R.string.photo_mode_panorama),
-        PhotoModeDef(MyApplicationInterface.PhotoMode.FastBurst, "preference_photo_mode_fast_burst", R.string.photo_mode_fast_burst),
-        PhotoModeDef(MyApplicationInterface.PhotoMode.ExpoBracketing, "preference_photo_mode_expo_bracketing", R.string.photo_mode_expo_bracketing),
-        PhotoModeDef(MyApplicationInterface.PhotoMode.FocusBracketing, "preference_photo_mode_focus_bracketing", R.string.photo_mode_focus_bracketing),
-        PhotoModeDef(MyApplicationInterface.PhotoMode.X_Auto, "preference_photo_mode_x_auto", R.string.photo_mode_x_auto),
-        PhotoModeDef(MyApplicationInterface.PhotoMode.X_HDR, "preference_photo_mode_x_hdr", R.string.photo_mode_x_hdr),
-        PhotoModeDef(MyApplicationInterface.PhotoMode.X_Night, "preference_photo_mode_x_night", R.string.photo_mode_x_night),
-        PhotoModeDef(MyApplicationInterface.PhotoMode.X_Bokeh, "preference_photo_mode_x_bokeh", R.string.photo_mode_x_bokeh),
-        PhotoModeDef(MyApplicationInterface.PhotoMode.X_Beauty, "preference_photo_mode_x_beauty", R.string.photo_mode_x_beauty),
+        PhotoModeDef(MyApplicationInterface.PhotoMode.Standard, "preference_photo_mode_std", R.string.photo_mode_standard_full, R.string.photo_mode_desc_standard),
+        PhotoModeDef(MyApplicationInterface.PhotoMode.NoiseReduction, "preference_photo_mode_noise_reduction", R.string.photo_mode_noise_reduction_full, R.string.photo_mode_desc_noise_reduction),
+        PhotoModeDef(MyApplicationInterface.PhotoMode.DRO, "preference_photo_mode_dro", R.string.photo_mode_dro, R.string.photo_mode_desc_dro),
+        PhotoModeDef(MyApplicationInterface.PhotoMode.HDR, "preference_photo_mode_hdr", R.string.photo_mode_hdr, R.string.photo_mode_desc_hdr),
+        PhotoModeDef(MyApplicationInterface.PhotoMode.Panorama, "preference_photo_mode_panorama", R.string.photo_mode_panorama_full, R.string.photo_mode_desc_panorama),
+        PhotoModeDef(MyApplicationInterface.PhotoMode.FastBurst, "preference_photo_mode_fast_burst", R.string.photo_mode_fast_burst_full, R.string.photo_mode_desc_fast_burst),
+        PhotoModeDef(MyApplicationInterface.PhotoMode.ExpoBracketing, "preference_photo_mode_expo_bracketing", R.string.photo_mode_expo_bracketing_full, R.string.photo_mode_desc_expo_bracketing),
+        PhotoModeDef(MyApplicationInterface.PhotoMode.FocusBracketing, "preference_photo_mode_focus_bracketing", R.string.photo_mode_focus_bracketing_full, R.string.photo_mode_desc_focus_bracketing),
+        PhotoModeDef(MyApplicationInterface.PhotoMode.X_Auto, "preference_photo_mode_x_auto", R.string.photo_mode_x_auto_full, R.string.photo_mode_desc_x_auto),
+        PhotoModeDef(MyApplicationInterface.PhotoMode.X_HDR, "preference_photo_mode_x_hdr", R.string.photo_mode_x_hdr_full, R.string.photo_mode_desc_x_hdr),
+        PhotoModeDef(MyApplicationInterface.PhotoMode.X_Night, "preference_photo_mode_x_night", R.string.photo_mode_x_night_full, R.string.photo_mode_desc_x_night),
+        PhotoModeDef(MyApplicationInterface.PhotoMode.X_Bokeh, "preference_photo_mode_x_bokeh", R.string.photo_mode_x_bokeh_full, R.string.photo_mode_desc_x_bokeh),
+        PhotoModeDef(MyApplicationInterface.PhotoMode.X_Beauty, "preference_photo_mode_x_beauty", R.string.photo_mode_x_beauty_full, R.string.photo_mode_desc_x_beauty),
     )
+
+    private fun focusOptions(
+        isVideo: Boolean,
+        photoMode: MyApplicationInterface.PhotoMode,
+    ): Pair<List<String>, List<String>> {
+        if (!isVideo && photoMode == MyApplicationInterface.PhotoMode.FocusBracketing) {
+            return emptyList<String>() to emptyList()
+        }
+        val supported = preview.getSupportedFocusValues() ?: return emptyList<String>() to emptyList()
+        val labels = mutableListOf<String>()
+        val values = mutableListOf<String>()
+        for (value in supported) {
+            if (isVideo && value == "focus_mode_continuous_picture") continue
+            if (!isVideo && value == "focus_mode_continuous_video") continue
+            val index = allFocusValues.indexOf(value)
+            values.add(value)
+            labels.add(if (index >= 0) allFocusEntries[index] else value)
+        }
+        return labels to values
+    }
 
     private fun photoModeSupported(def: PhotoModeDef): Boolean = when (def.mode) {
         MyApplicationInterface.PhotoMode.Standard -> true
@@ -145,9 +183,27 @@ class CameraScreenBridge(
         val currentPhotoMode = activity.getApplicationInterface().getPhotoMode()
         val photoModes = if (isVideo) emptyList() else photoModeDefs
             .filter { photoModeSupported(it) }
-            .map { PhotoModeOption(it.prefValue, context.getString(it.labelRes), it.mode == currentPhotoMode) }
+            .map {
+                PhotoModeOption(
+                    prefValue = it.prefValue,
+                    label = context.getString(it.labelRes),
+                    description = context.getString(it.descriptionRes),
+                    selected = it.mode == currentPhotoMode,
+                )
+            }
         val timerPref = sharedPrefs.getString(PreferenceKeys.TimerPreferenceKey, "0") ?: "0"
         val timerIndex = timerValues.indexOf(timerPref).coerceAtLeast(0)
+        val repeatPref = sharedPrefs.getString(PreferenceKeys.RepeatModePreferenceKey, "1") ?: "1"
+        val repeatIndex = repeatValues.indexOf(repeatPref).coerceAtLeast(0)
+        val focusLabels: List<String>
+        val focusValues: List<String>
+        focusOptions(isVideo, currentPhotoMode).let { (labels, values) ->
+            focusLabels = labels
+            focusValues = values
+        }
+        val focusIndex = focusValues.indexOf(preview.getCurrentFocusValue()).coerceAtLeast(0)
+        val showNrMode = !isVideo && currentPhotoMode == MyApplicationInterface.PhotoMode.NoiseReduction
+        val nrModeIndex = nrModeValues.indexOf(activity.getApplicationInterface().getNRMode()).coerceAtLeast(0)
         val gridPref = sharedPrefs.getString(PreferenceKeys.ShowGridPreferenceKey, "preference_grid_none")
             ?: "preference_grid_none"
         val gridIndex = gridValues.indexOf(gridPref).coerceAtLeast(0)
@@ -174,10 +230,27 @@ class CameraScreenBridge(
             photoModes = photoModes,
             timerEntries = timerEntries,
             timerIndex = timerIndex,
+            repeatEntries = repeatEntries,
+            repeatIndex = repeatIndex,
+            focusEntries = focusLabels,
+            focusIndex = focusIndex,
+            nrModeEntries = if (showNrMode) nrModeEntries else emptyList(),
+            nrModeIndex = nrModeIndex,
             gridEntries = gridEntries,
             gridIndex = gridIndex,
             supportsAutoStabilise = activity.supportsAutoStabilise(),
             autoStabilise = sharedPrefs.getBoolean(PreferenceKeys.AutoStabilisePreferenceKey, false),
+            hudShowTime = sharedPrefs.getBoolean(PreferenceKeys.ShowTimePreferenceKey, true),
+            hudShowFreeMemory = sharedPrefs.getBoolean(PreferenceKeys.ShowFreeMemoryPreferenceKey, true),
+            hudShowBattery = sharedPrefs.getBoolean(PreferenceKeys.ShowBatteryPreferenceKey, true),
+            hudCameraId = if (
+                cameraReady && activity.isMultiCam() &&
+                sharedPrefs.getBoolean(PreferenceKeys.ShowCameraIDPreferenceKey, true)
+            ) {
+                context.getString(R.string.camera_id) + ":" + preview.getCameraId()
+            } else {
+                null
+            },
         )
     }
 
@@ -243,6 +316,37 @@ class CameraScreenBridge(
             .coerceAtLeast(0)
         val next = (current + delta).coerceIn(0, timerValues.lastIndex)
         prefs.edit().putString(PreferenceKeys.TimerPreferenceKey, timerValues[next]).apply()
+    }
+
+    fun stepRepeat(delta: Int) {
+        val prefs = PreferenceManager.getDefaultSharedPreferences(activity)
+        val current = repeatValues.indexOf(
+            prefs.getString(PreferenceKeys.RepeatModePreferenceKey, "1") ?: "1",
+        ).coerceAtLeast(0)
+        val next = (current + delta).coerceIn(0, repeatValues.lastIndex)
+        prefs.edit().putString(PreferenceKeys.RepeatModePreferenceKey, repeatValues[next]).apply()
+    }
+
+    fun stepFocus(delta: Int) {
+        val values = focusOptions(
+            preview.isVideo(),
+            activity.getApplicationInterface().getPhotoMode(),
+        ).second
+        if (values.isEmpty()) return
+        val current = values.indexOf(preview.getCurrentFocusValue()).coerceAtLeast(0)
+        val next = (current + delta).coerceIn(0, values.lastIndex)
+        if (next != current) {
+            preview.updateFocus(values[next], false, true)
+        }
+    }
+
+    fun stepNrMode(delta: Int) {
+        val app = activity.getApplicationInterface()
+        val current = nrModeValues.indexOf(app.getNRMode()).coerceAtLeast(0)
+        val next = (current + delta).coerceIn(0, nrModeValues.lastIndex)
+        if (next == current) return
+        app.setNRMode(nrModeValues[next])
+        preview.setupBurstMode()
     }
 
     fun stepGrid(delta: Int) {

@@ -6504,6 +6504,13 @@ public class MainActivity extends AppCompatActivity implements PreferenceFragmen
             applicationInterface.getDrawPreview().setModernThumbnailAnimationTarget(x, y, size);
     }
 
+    /** Fork: free storage in MB for the Compose HUD (call off the UI thread). */
+    public long getFreeMemoryMBForHud() {
+        if( applicationInterface == null )
+            return -1;
+        return applicationInterface.getStorageUtils().freeMemory();
+    }
+
     /** Fork: switch photo mode from the Compose More sheet (mirrors PopupView.changePhotoMode). */
     public void setPhotoModeForCompose(MyApplicationInterface.PhotoMode new_photo_mode) {
         if( new_photo_mode == null )
