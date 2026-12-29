@@ -40,7 +40,7 @@ Advanced features remain reachable through **More** and **Settings**. The Compos
 - [x] Visible rear quick-lens row (`0.6x · 1x · 3x` + `Edit`) with assignment sheet, active-lens fallback, restart persistence, and live exposure-loop compatibility
 - [x] Modern Compose camera screen with flash, photo/video mode, shutter, gallery, camera switch, quick lenses, capture format, always-visible exposure sliders, and reachable advanced options
 - [ ] Compose settings hub and Compose-native category screens (hub implemented and on-device tested; category rows open the existing legacy preference screens; back from a category returns to the hub)
-- [ ] UI follow-ups on `feat/ui-followups`: back-to-hub settings navigation, icon-only flash button, background-free exposure sliders with step ticks and milestone labels, Camera resolution and White balance steppers in More (implemented and compiled; tests/device verification pending)
+- [x] UI follow-ups on `feat/ui-followups`: back-to-hub settings navigation, icon-only flash button, background-free exposure sliders with step ticks and milestone labels, Camera resolution and White balance steppers in More (2026-12-29: 128 unit tests pass, Compose 4/4, full suite 11/11 on Edge 50 Pro; resolution/WB stepper actions and visual appearance still need manual review)
 
 See [docs/architecture.md](docs/architecture.md), [docs/compose-camera-screen.md](docs/compose-camera-screen.md), [docs/exposure-engine.md](docs/exposure-engine.md), [docs/capture-formats.md](docs/capture-formats.md), and [docs/lens-selection.md](docs/lens-selection.md) for the technical plan and current status.
 
