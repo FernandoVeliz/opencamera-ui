@@ -11,7 +11,7 @@ Two capabilities are the focus of the fork:
 
 ## Project status
 
-Early development. The app builds with the placeholder identity and the legacy Open Camera UI is still the main screen. A visible **Exposure** pill and bottom sheet now sit on top of that screen. Shutter speed and ISO each have an **Auto** toggle and a one-third-stop slider, giving four programs: Auto/Auto native AE, manual shutter + auto ISO (shutter priority), auto shutter + manual ISO (ISO priority), and full manual. The full replacement camera screen, visible quick-lens row, and JPG/RAW format selector are next; the simplified rear lens API is already implemented and ready for that UI.
+Early development. The app builds with the placeholder identity and the legacy Open Camera UI is still the main screen. A visible **Exposure** pill and bottom sheet sit on top of that screen. Shutter speed and ISO each have an **Auto** toggle and a one-third-stop slider, giving four programs: Auto/Auto native AE, manual shutter + auto ISO (shutter priority), auto shutter + manual ISO (ISO priority), and full manual. A **JPG · RAW · JPG+RAW** selector sits directly above the exposure pill and saves the selected format(s) through Open Camera's RAW pipeline. The full replacement camera screen and visible quick-lens row are next; the simplified rear lens API is already implemented and ready for that UI.
 
 - [x] Fork imported with full upstream history
 - [x] Upstream remote and project remote configured
@@ -27,11 +27,11 @@ Early development. The app builds with the placeholder identity and the legacy O
 - [x] Visible Exposure pill and sheet with independent Auto toggles and third-stop slider scales for shutter speed and ISO
 - [x] Engine support for shutter priority (auto ISO), ISO priority (auto shutter), and full manual exposure, with persisted selections
 - [x] On-device validation of the slider UI, shutter priority, ISO priority, full manual, Auto toggles, and preference migration on the Edge 50 Pro
-- [ ] JPG / RAW / JPG + RAW capture pipeline
+- [x] Visible JPG / RAW / JPG+RAW selector; JPG-only, DNG-only, and paired JPG+DNG captures verified on the Edge 50 Pro
 - [ ] Modern camera screen with visible quick-lens controls and the redesigned exposure sheet
 - [ ] Advanced settings home
 
-See [docs/architecture.md](docs/architecture.md), [docs/exposure-engine.md](docs/exposure-engine.md), and [docs/lens-selection.md](docs/lens-selection.md) for the technical plan and current status.
+See [docs/architecture.md](docs/architecture.md), [docs/exposure-engine.md](docs/exposure-engine.md), [docs/capture-formats.md](docs/capture-formats.md), and [docs/lens-selection.md](docs/lens-selection.md) for the technical plan and current status.
 
 ## Upstream base
 

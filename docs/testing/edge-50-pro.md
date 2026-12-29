@@ -113,13 +113,14 @@ The five `Visible control` passes below belong to the first pill + preset-button
 | Slider UI | Selections persist across activity and app restart | Pass (ISO priority ISO 10000 restored; auto shutter converged at 1/125s Ready after restart) |
 | Slider UI | Sliders remain draggable while Auto so first drag takes manual control | Pass (fixed during validation: sliders stay touchable at 55% opacity in Auto) |
 | Slider UI | Exposure sheet is translucent with no dim scrim/shadow; viewfinder remains visible | Pass (manual screenshot check: viewfinder and underlying controls show through panel; pill hidden while open and restored on dismiss) |
-| Format | JPG only -> one `.jpg` file | Not run |
-| Format | RAW only -> one `.dng` file, no `.jpg` | Not run |
-| Format | JPG + RAW -> paired `.jpg` and `.dng` with matching names | Not run |
-| Format | DNG opens in an external raw editor | Not run |
+| Format | Visible JPG / RAW / JPG+RAW selector switches and persists upstream raw preference | Pass (2026-12-28, `CaptureFormatControlInstrumentedTest`; JPG↔RAW session reconfigures, RAW↔JPG+RAW immediate) |
+| Format | JPG only -> one `.jpg` file | Pass (`IMG_20261228_213217.jpg`, 357,070 bytes; no DNG) |
+| Format | RAW only -> one `.dng` file, no `.jpg` | Pass (`IMG_20261228_213146.dng`, 25,195,876 bytes; no JPG; header `49 49 2a 00`; RAW ONLY overlay shown) |
+| Format | JPG + RAW -> paired `.jpg` and `.dng` with matching names | Pass (`IMG_20261228_213201.jpg` + `.dng`; basenames match; JPEG header `ff d8 ff e1`) |
+| Format | DNG opens in an external raw editor | In progress (valid DNG signature/size verified; external editor import not yet recorded) |
 | Format | RAW-only has a usable thumbnail in the app/gallery | Not run |
-| Format | Front, ultrawide, telephoto each honour their RAW capability | Not run |
-| Format | Format selection survives camera switch or falls back clearly | Not run |
+| Format | Front, ultrawide, telephoto each honour their RAW capability | Not run (HAL survey reports RAW for every lens; capture matrix pending) |
+| Format | Format selection survives camera switch or falls back clearly | In progress (preference mapping and fallback unit-tested + `isRawOnly` guard added; device lens-switch check pending) |
 | Regression | HDR, burst, video, panorama still work in JPG mode | Not run |
 | Regression | Advanced settings remain reachable | Not run |
 
