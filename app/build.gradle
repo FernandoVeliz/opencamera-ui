@@ -5,12 +5,14 @@ android {
     compileOptions.encoding = 'UTF-8'
 
     defaultConfig {
-        applicationId "net.sourceforge.opencamera"
+        // Fork identity. Keep the Java namespace as net.sourceforge.opencamera so
+        // upstream changes remain easy to merge; only the installable app ID changes.
+        applicationId "com.example.opencameraui"
         minSdkVersion 23
         targetSdkVersion 37
         //compileSdkVersion 31 // needed to support appcompat:1.4.0 (which we need for emoji policy support, and not yet ready to target SDK 30)
 
-        testApplicationId "net.sourceforge.opencamera.test"
+        testApplicationId "com.example.opencameraui.test"
         //testInstrumentationRunner "android.test.InstrumentationTestRunner"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
     }
