@@ -52,7 +52,7 @@ A saved assignment is an ordered list of physical IDs stored per logical camera 
 - An explicitly empty list hides the quick selector without deleting the user's intent.
 - A non-empty assignment whose IDs all no longer exist falls back to the default row, so a stale setting does not leave the selector empty.
 
-The MainActivity API used by the visible quick-lens controls (and the future Compose screen):
+The MainActivity API used by the quick-lens controls (Compose pill/sheet and the legacy controller view):
 
 | Method | Purpose |
 | --- | --- |
@@ -64,6 +64,8 @@ The MainActivity API used by the visible quick-lens controls (and the future Com
 | `getSelectedBackLensId()` | Selected physical ID, or the primary ID while the logical camera uses auto lens selection |
 
 ## Visible quick-lens controls
+
+The camera screen is now the Compose screen (`com.example.opencameraui.ui.compose`, see [compose-camera-screen.md](compose-camera-screen.md)). It renders the quick-lens pill and a Compose **Quick lenses** sheet (same labels, roles/FOV text, checkbox rows, Reset, at-least-one rule, and active-lens fallback); `QuickLensControlView` is kept in the XML layout under the cover as the controller that performs those actions. The behavior below is shared by both surfaces.
 
 `QuickLensControlView` (`app/src/main/java/com/example/opencameraui/ui/QuickLensControlView.kt`) is placed above the format selector and exposure pill in `activity_main.xml` and attached to the preview in `MainActivity.onCreate()`.
 

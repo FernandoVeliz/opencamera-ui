@@ -129,8 +129,20 @@ The five `Visible control` passes below belong to the first pill + preset-button
 | Format | RAW-only has a usable thumbnail in the app/gallery | Not run |
 | Format | Front, ultrawide, telephoto each honour their RAW capability | Not run (HAL survey reports RAW for every lens; capture matrix pending) |
 | Format | Format selection survives camera switch or falls back clearly | Pass (`QuickLensControlInstrumentedTest`: RAW-only persisted through 1x → 0.6x switch and selector stayed RAW; `CaptureFormat.effective()` fallback and `isRawOnly` guard unit/code covered) |
-| Regression | HDR, burst, video, panorama still work in JPG mode | Not run |
-| Regression | Advanced settings remain reachable | Not run |
+| Compose | Compose camera screen is the main UI; legacy controls are fully hidden; real preview gestures (tap-to-focus) still work | Pass (2026-12-28/29 manual screenshots + tap at preview showed focus brackets; legacy View elevations cleared so no ghosting; `ModernCameraScreenInstrumentedTest`) |
+| Compose | Top bar: flash cycles and updates label/icon; PHOTO/VIDEO switch modes; More opens legacy quick-options popup above Compose; Settings opens full legacy settings and returns | Pass (manual: Off → Auto, pill showed `Auto`/`A`, `Flash Auto` toast; popup opened/closed; Settings screen opened, Back returned; instrumented popup + mode assertions) |
+| Compose | Shutter saves a photo; video record start/stop saves an MP4 with recording UI | Pass (instrumented Compose shutter produced a new capture then cleaned it; manual DNG `IMG_20261228_223936.dng` captured in RAW on 0.6x; manual video `VID_20261228_224006.mp4`; red record button, Recording chip and stop square observed) |
+| Compose | Exposure sheet custom sliders and AUTO toggles drive all four programs and restore Auto | Pass (`ModernCameraScreenInstrumentedTest` slider swipe + AUTO toggles; manual 1/60 s shutter priority, 1/8 s + ISO 1000 manual, then Auto shutter 1/20 s + ISO 1000 Ready, then full Auto) |
+| Compose | Quick-lens pill and Edit sheet toggle lenses, keep at least one, Reset, switch lenses, and fall back when active lens is hidden | Pass (`ModernCameraScreenInstrumentedTest`: hides 3x UI row, resets, switches 1x → 0.6x → 1x; manual `3x` hide persisted `quick_back_lenses_0=3<unit separator>2`, Reset removed key; controller unit/instrumented tests still pass) |
+| Compose | Format selector switches JPG/RAW, respects RAW availability, survives lens switches, and integrates with capture | Pass (instrumented JPG → RAW → JPG; manual RAW + 0.6x showed `RAW ONLY`, `ISO 1600 1/20s`, captured RAW DNG; `CaptureFormatControlInstrumentedTest` ×2 still pass) |
+| Compose | Front camera hides the rear-lens row while format/exposure remain; switching back restores the rear row | Pass (manual front/back screenshots + `ModernCameraScreenInstrumentedTest`) |
+| Compose | Sheets: Done, Back, and tapping outside dismiss; no dim scrim; top bar/pills/capture bar hidden while open | Pass (manual Back + tap-outside dismissal; `ModernCameraScreenInstrumentedTest` Done button; screenshots show undimmed viewfinder and no ghosting) |
+| Compose | Legacy viewfinder overlays: focus brackets, ISO/shutter readout, RAW ONLY and zoom text remain; time/storage/battery lines hidden | Pass (manual screenshots: only yellow `ISO … 1/…s` + `RAW ONLY` remain; focus brackets shown at tap point) |
+| Compose | Gallery thumbnail and gallery button, camera switch button, recording chip all work from the Compose layout | Pass (manual: gallery opened system resolver and Back returned; rear ↔ front switch; recording chip + red stop square) |
+| Compose | Pause-preview trash/share overlay visible above Compose | Not run (known limitation: legacy pause overlay stays under the cover; preference defaults off) |
+| Compose | Legacy HUD settings for time/storage/battery/multi-camera ID affect the Compose screen | Not run (known limitation: those legacy HUD lines are hidden; preferences preserved for a future Compose HUD) |
+| Regression | HDR, burst, panorama still work in JPG mode | Not run (legacy photo modes remain reachable in More/Settings; dedicated regression pending) |
+| Regression | Advanced settings remain reachable | Pass (Settings opens the full upstream SettingsActivity; More opens the upstream quick-options popup with photo mode, timer, grid, resolution, auto-level; Back returns to the Compose screen) |
 
 ## Evidence to record
 

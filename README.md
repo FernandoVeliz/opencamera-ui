@@ -11,13 +11,15 @@ Two capabilities are the focus of the fork:
 
 ## Project status
 
-Early development. The app builds with the placeholder identity and the legacy Open Camera UI is still the main screen. Three fork controls are layered on top of that screen:
+Early development. The app builds with the placeholder identity. The camera screen is now rendered with **Jetpack Compose** over the real Open Camera preview; the upstream Open Camera controls stay underneath as the engine/UI fallback, hidden by the Compose layer.
 
-- **Quick lenses:** a `0.6x · 1x · 3x` row above the other fork controls when a rear camera is active. Labels come from each lens's field of view, and **Edit** opens a sheet to assign which physical rear lenses appear (widest to narrowest, at least one kept).
+- **Top bar:** live **flash** pill, `PHOTO / VIDEO` mode switch, **More** (opens Open Camera's quick-options popup: photo mode, timer, grid, resolution, auto-level, etc.), and **Settings** (opens the full legacy settings screen).
+- **Quick lenses:** a `0.6x · 1x · 3x` row above the other controls when a rear camera is active. Labels come from each lens's field of view, and **Edit** opens a sheet to assign which physical rear lenses appear (widest to narrowest, at least one kept).
 - **Capture format:** a `JPG · RAW · JPG+RAW` selector that saves the selected output(s) through Open Camera's RAW pipeline.
-- **Exposure:** a pill and bottom sheet where shutter speed and ISO each have an **Auto** toggle and a one-third-stop slider, giving Auto/Auto native AE, manual shutter + auto ISO (shutter priority), auto shutter + manual ISO (ISO priority), and full manual.
+- **Exposure:** a pill and translucent bottom sheet where shutter speed and ISO each have an **Auto** toggle and a one-third-stop slider, giving Auto/Auto native AE, manual shutter + auto ISO (shutter priority), auto shutter + manual ISO (ISO priority), and full manual.
+- **Capture bar:** gallery thumbnail, shutter (photo / video record / stop), and camera switch. Viewfinder gestures (tap to focus, pinch zoom) stay on the real preview under the overlay.
 
-The full replacement camera screen is next; the lens, exposure, and format pieces it needs are already implemented as visible controls over the legacy UI.
+Advanced features remain reachable through **More** and **Settings**. The redesigned settings home and Compose-native replacements for the remaining legacy panels are still future work.
 
 - [x] Fork imported with full upstream history
 - [x] Upstream remote and project remote configured
@@ -35,10 +37,10 @@ The full replacement camera screen is next; the lens, exposure, and format piece
 - [x] On-device validation of the slider UI, shutter priority, ISO priority, full manual, Auto toggles, and preference migration on the Edge 50 Pro
 - [x] Visible JPG / RAW / JPG+RAW selector; JPG-only, DNG-only, and paired JPG+DNG captures verified on the Edge 50 Pro
 - [x] Visible rear quick-lens row (`0.6x · 1x · 3x` + `Edit`) with assignment sheet, active-lens fallback, restart persistence, and live exposure-loop compatibility
-- [ ] Modern camera screen with the redesigned exposure sheet and quick-lens controls
-- [ ] Advanced settings home
+- [x] Modern Compose camera screen with flash, photo/video mode, shutter, gallery, camera switch, quick lenses, capture format, exposure sheet, and reachable advanced options
+- [ ] Compose-native advanced settings home
 
-See [docs/architecture.md](docs/architecture.md), [docs/exposure-engine.md](docs/exposure-engine.md), [docs/capture-formats.md](docs/capture-formats.md), and [docs/lens-selection.md](docs/lens-selection.md) for the technical plan and current status.
+See [docs/architecture.md](docs/architecture.md), [docs/compose-camera-screen.md](docs/compose-camera-screen.md), [docs/exposure-engine.md](docs/exposure-engine.md), [docs/capture-formats.md](docs/capture-formats.md), and [docs/lens-selection.md](docs/lens-selection.md) for the technical plan and current status.
 
 ## Upstream base
 
@@ -54,7 +56,8 @@ The remote named `upstream` points at the SourceForge repository. The fork's own
 Requirements:
 
 - JDK 17
-- Android SDK with platform `android-37.0` and a compatible build-tools package
+- Android SDK with platform `android-37.1` and a compatible build-tools package
+- Device/emulator running Android 7.0+ (API 24; required by the Compose Material3 UI)
 
 On Windows:
 
@@ -88,6 +91,7 @@ The installable ID is currently the placeholder `com.example.opencameraui`. It i
 | `app/src/main/java/net/sourceforge/opencamera/` | Upstream camera engine, UI host, and supporting code |
 | `app/src/main/java/net/sourceforge/opencamera/cameracontroller/` | Camera1/Camera2 controllers and `Camera2Settings` |
 | `app/src/main/java/net/sourceforge/opencamera/preview/` | `Preview`, `ApplicationInterface`, and preview helpers |
+| `app/src/main/java/com/example/opencameraui/ui/compose/` | Modern Compose camera screen, state bridge, theme, and host |
 | `docs/` | Fork architecture, feature design, and device test records |
 | `.github/workflows/` | Build and unit-test CI |
 
@@ -96,7 +100,7 @@ New Kotlin/Compose UI code and other fork-only code will live outside the upstre
 ## Development workflow
 
 - Keep `main` buildable.
-- Work on short-lived branches such as `feat/shutter-priority`, `feat/capture-formats`, `feat/quick-lens-ui`, or `docs/device-report`.
+- Work on short-lived branches such as `feat/shutter-priority`, `feat/capture-formats`, `feat/quick-lens-ui`, `feat/compose-camera-screen`, or `docs/device-report`.
 - Run `testDebugUnitTest` and `assembleDebug` before pushing.
 - Pull upstream changes with `git fetch upstream` and merge `upstream/master` deliberately; do not rewrite published history on `main`.
 - Physical camera tests use the Motorola Edge 50 Pro running Android 14. Record results in [docs/testing/edge-50-pro.md](docs/testing/edge-50-pro.md).

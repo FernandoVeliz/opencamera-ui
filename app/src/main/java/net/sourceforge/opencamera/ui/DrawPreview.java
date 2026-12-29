@@ -684,6 +684,15 @@ public class DrawPreview {
         show_zoom_pref = sharedPreferences.getBoolean(PreferenceKeys.ShowZoomPreferenceKey, true);
         show_battery_pref = sharedPreferences.getBoolean(PreferenceKeys.ShowBatteryPreferenceKey, true);
 
+        // Fork: the Compose camera screen provides its own controls over the preview. Keep only
+        // the live ISO/exposure line (and RAW-only badge) from the legacy HUD so the viewfinder
+        // is not cluttered by time, storage, battery, or multi-camera labels. The saved
+        // preferences stay untouched for a future Compose HUD implementation.
+        show_time_pref = false;
+        show_camera_id_pref = false;
+        show_free_memory_pref = false;
+        show_battery_pref = false;
+
         show_angle_pref = sharedPreferences.getBoolean(PreferenceKeys.ShowAnglePreferenceKey, false);
         String angle_highlight_color = sharedPreferences.getString(PreferenceKeys.ShowAngleHighlightColorPreferenceKey, "#14e715");
         angle_highlight_color_pref = Color.parseColor(angle_highlight_color);

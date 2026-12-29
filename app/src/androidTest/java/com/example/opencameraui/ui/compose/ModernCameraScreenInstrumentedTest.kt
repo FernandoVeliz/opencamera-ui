@@ -1,0 +1,301 @@
+package com.example.opencameraui.ui.compose
+
+import android.os.ParcelFileDescriptor
+import android.preference.PreferenceManager
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.example.opencameraui.capture.CaptureFormat
+import com.example.opencameraui.ui.CaptureFormatControlView
+import com.example.opencameraui.ui.ShutterPriorityControlView
+import net.sourceforge.opencamera.MainActivity
+import net.sourceforge.opencamera.R
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.ByteArrayOutputStream
+
+/** On-device tests for the modern Compose camera screen layered over Open Camera's Preview. */
+@RunWith(AndroidJUnit4::class)
+class ModernCameraScreenInstrumentedTest {
+    @get:Rule
+    val composeRule = createAndroidComposeRule<MainActivity>()
+
+    private val activity: MainActivity
+        get() = composeRule.activity
+
+    private fun prefs() = PreferenceManager.getDefaultSharedPreferences(activity.applicationContext)
+
+    private fun previewReady(): Boolean {
+        val preview = activity.getPreview() ?: return false
+        return preview.isPreviewStarted() && preview.getCameraController() != null
+    }
+
+    private fun waitPreview() {
+        composeRule.waitUntil(25_000) { previewReady() }
+    }
+
+    private fun waitNode(tag: String) {
+        composeRule.waitUntil(8_000) {
+            composeRule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    private fun waitNoNode(tag: String) {
+        composeRule.waitUntil(8_000) {
+            composeRule.onAllNodesWithTag(tag).fetchSemanticsNodes().isEmpty()
+        }
+    }
+
+    private fun waitEnabled(tag: String) {
+        composeRule.waitUntil(8_000) {
+            composeRule.onAllNodesWithTag(tag).fetchSemanticsNodes().firstOrNull()?.let {
+                it.config.getOrNull(SemanticsProperties.Disabled) == null
+            } == true
+        }
+    }
+
+    private fun normalizeState() {
+        composeRule.waitUntil(25_000) {
+            activity.getPreview()?.getCameraController() != null
+        }
+        composeRule.runOnUiThread {
+            val preview = activity.getPreview()
+            if (preview.isVideo() && !preview.isVideoRecording()) {
+                activity.clickedSwitchVideo(null)
+            }
+        }
+        Thread.sleep(1800)
+        composeRule.waitUntil(25_000) {
+            val preview = activity.getPreview()
+            preview != null && !preview.isVideo() && preview.getCameraController() != null
+        }
+        composeRule.runOnUiThread {
+            activity.userSwitchToCamera(0, null)
+        }
+        waitPreview()
+        waitNode("shutter")
+        composeRule.runOnUiThread {
+            activity.findViewById<ShutterPriorityControlView>(R.id.shutter_priority_control).selectAuto()
+            activity.resetQuickBackLenses()
+            activity.findViewById<CaptureFormatControlView>(R.id.capture_format_control)
+                .selectFormat(CaptureFormat.JPG)
+        }
+        Thread.sleep(1600)
+        waitPreview()
+        waitNode("exposure_pill")
+        waitNode("format_pill")
+        waitNode("quick_lens_pill")
+    }
+
+    @Test
+    fun modernControlsDriveLensSheetExposureSheetAndPopup() {
+        normalizeState()
+
+        // Camera-facing controls are all present over the real preview.
+        composeRule.onNodeWithTag("modern_flash").assertExists()
+        composeRule.onNodeWithTag("mode_photo").assertExists()
+        composeRule.onNodeWithTag("mode_video").assertExists()
+        composeRule.onNodeWithTag("modern_more").assertExists()
+        composeRule.onNodeWithTag("modern_settings").assertExists()
+        composeRule.onNodeWithTag("gallery").assertExists()
+        composeRule.onNodeWithTag("switch_camera").assertExists()
+        composeRule.onNodeWithText("0.6x").assertExists()
+        composeRule.onNodeWithText("1x").assertExists()
+        composeRule.onNodeWithText("3x").assertExists()
+        composeRule.onNodeWithText("JPG").assertExists()
+        composeRule.onNodeWithText("RAW").assertExists()
+        composeRule.onNodeWithText("JPG+RAW").assertExists()
+
+        // Quick-lens sheet: hide 3x, reset all, close.
+        composeRule.onNodeWithText("Edit").performClick()
+        waitNode("lens_sheet")
+        composeRule.onNodeWithTag("lens_row_5").assertExists()
+        composeRule.onNodeWithTag("lens_row_5").performClick()
+        composeRule.waitUntil(8_000) {
+            activity.getQuickBackLenses().map { it.physicalId } == listOf("3", "2")
+        }
+        composeRule.onNodeWithTag("lens_reset").performClick()
+        composeRule.waitUntil(8_000) {
+            activity.getQuickBackLenses().map { it.physicalId } == listOf("3", "2", "5")
+        }
+        composeRule.onNodeWithTag("sheet_done").performClick()
+        waitNoNode("lens_sheet")
+        waitNode("quick_lens_pill")
+
+        // Exposure sheet: drag the custom shutter slider out of Auto, then hand it back.
+        composeRule.onNodeWithTag("exposure_pill").performClick()
+        waitNode("exposure_sheet")
+        composeRule.onNodeWithTag("shutter_slider").assertExists()
+        composeRule.onNodeWithTag("iso_slider").assertExists()
+        composeRule.onNodeWithTag("shutter_slider").performTouchInput {
+            swipe(start = centerRight, end = center, durationMillis = 350)
+        }
+        composeRule.waitUntil(8_000) {
+            !prefs().getBoolean("preference_exposure_auto_shutter", true)
+        }
+        composeRule.waitUntil(12_000) {
+            val preview = activity.getPreview()
+            preview.isShutterPriorityActive() || preview.isShutterPriorityWaitingForBaseline()
+        }
+        composeRule.onNodeWithTag("shutter_auto").performClick()
+        composeRule.waitUntil(8_000) {
+            prefs().getBoolean("preference_exposure_auto_shutter", true) &&
+                prefs().getBoolean("preference_exposure_auto_iso", true)
+        }
+
+        // ISO AUTO toggle seeds manual ISO (ISO priority) and toggling again restores Auto.
+        composeRule.onNodeWithTag("iso_auto").performClick()
+        composeRule.waitUntil(8_000) {
+            !prefs().getBoolean("preference_exposure_auto_iso", true) &&
+                prefs().getBoolean("preference_exposure_auto_shutter", true)
+        }
+        composeRule.waitUntil(12_000) {
+            val preview = activity.getPreview()
+            preview.isIsoPriorityActive() || preview.isIsoPriorityWaitingForBaseline()
+        }
+        composeRule.onNodeWithTag("iso_auto").performClick()
+        composeRule.waitUntil(8_000) {
+            prefs().getBoolean("preference_exposure_auto_iso", true) &&
+                prefs().getBoolean("preference_exposure_auto_shutter", true)
+        }
+        composeRule.onNodeWithTag("sheet_done").performClick()
+        waitNoNode("exposure_sheet")
+        waitNode("exposure_pill")
+
+        // More opens/closes the legacy advanced quick-options popup above Compose.
+        composeRule.onNodeWithTag("modern_more").performClick()
+        composeRule.waitUntil(8_000) { activity.popupIsOpen() }
+        composeRule.onNodeWithTag("modern_more").performClick()
+        composeRule.waitUntil(8_000) { !activity.popupIsOpen() }
+    }
+
+    @Test
+    fun modernControlsSwitchFormatLensCameraVideoAndCapture() {
+        normalizeState()
+        val before = captureFiles()
+        var created: Set<String> = emptySet()
+        try {
+            // Format selector: RAW configures the RAW pipeline, JPG restores plain JPG.
+            composeRule.onNodeWithText("RAW").performClick()
+            composeRule.waitUntil(10_000) {
+                prefs().getString(CaptureFormat.PREF_KEY, "") == "preference_raw_only"
+            }
+            waitPreview()
+            composeRule.waitUntil(8_000) {
+                activity.findViewById<CaptureFormatControlView>(R.id.capture_format_control)
+                    .getEffectiveFormat() == CaptureFormat.RAW
+            }
+            Thread.sleep(1300)
+            composeRule.onNodeWithText("JPG").performClick()
+            composeRule.waitUntil(10_000) {
+                prefs().getString(CaptureFormat.PREF_KEY, "") == "preference_raw_no"
+            }
+            Thread.sleep(1500)
+            waitPreview()
+
+            // Quick lens switch 1x -> 0.6x -> 1x.
+            composeRule.onNodeWithText("0.6x").performClick()
+            composeRule.waitUntil(12_000) {
+                previewReady() && activity.getSelectedBackLensId() == "3"
+            }
+            Thread.sleep(500)
+            composeRule.onNodeWithText("1x").performClick()
+            composeRule.waitUntil(12_000) {
+                previewReady() && activity.getSelectedBackLensId() == "2"
+            }
+            Thread.sleep(500)
+
+            // Capture through the Compose shutter in JPG mode.
+            composeRule.onNodeWithTag("shutter").performClick()
+            composeRule.waitUntil(20_000) {
+                captureFiles().minus(before).isNotEmpty()
+            }
+            created = captureFiles().minus(before)
+            Thread.sleep(800)
+            waitPreview()
+            composeRule.waitUntil(8_000) {
+                val p = activity.getPreview()
+                !p.isTakingPhotoOrOnTimer() && previewReady()
+            }
+
+            // Video mode hides photo-only controls and shows the red record shutter.
+            // Let Compose poll pick up the end of the capture before clicking the mode switch.
+            Thread.sleep(450)
+            waitEnabled("mode_video")
+            composeRule.onNodeWithTag("mode_video").performClick()
+            composeRule.waitUntil(12_000) {
+                activity.getPreview().isVideo() && previewReady()
+            }
+            waitNoNode("quick_lens_pill")
+            waitNoNode("format_pill")
+            waitNoNode("exposure_pill")
+            waitNode("shutter")
+            Thread.sleep(350)
+            waitEnabled("mode_photo")
+            composeRule.onNodeWithTag("mode_photo").performClick()
+            composeRule.waitUntil(12_000) {
+                !activity.getPreview().isVideo() && previewReady()
+            }
+            Thread.sleep(600)
+            waitNode("format_pill")
+            waitNode("exposure_pill")
+            waitNode("quick_lens_pill")
+
+            // Front camera hides the rear-lens row; switching back restores it.
+            composeRule.onNodeWithTag("switch_camera").performClick()
+            composeRule.waitUntil(15_000) {
+                previewReady() && activity.getSelectedBackLensId() == null
+            }
+            waitNoNode("quick_lens_pill")
+            waitNode("switch_camera")
+            composeRule.onNodeWithTag("switch_camera").performClick()
+            composeRule.waitUntil(15_000) {
+                previewReady() && activity.getSelectedBackLensId() != null
+            }
+            waitNode("quick_lens_pill")
+        } finally {
+            // Restore a neutral UI state and remove any capture created by this test.
+            composeRule.runOnUiThread {
+                val preview = activity.getPreview()
+                if (preview.isVideo() && !preview.isVideoRecording()) {
+                    activity.clickedSwitchVideo(null)
+                }
+                activity.findViewById<ShutterPriorityControlView>(R.id.shutter_priority_control).selectAuto()
+                activity.resetQuickBackLenses()
+                activity.findViewById<CaptureFormatControlView>(R.id.capture_format_control)
+                    .selectFormat(CaptureFormat.JPG)
+            }
+            created.forEach { name -> deleteCapture(name) }
+        }
+    }
+
+    private fun captureFiles(): Set<String> {
+        val output = ByteArrayOutputStream()
+        val pfd = InstrumentationRegistry.getInstrumentation().uiAutomation
+            .executeShellCommand("ls /sdcard/DCIM/OpenCamera 2>/dev/null")
+        ParcelFileDescriptor.AutoCloseInputStream(pfd).use { it.copyTo(output) }
+        return output.toString().lines().map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+    }
+
+    private fun deleteCapture(name: String) {
+        val ui = InstrumentationRegistry.getInstrumentation().uiAutomation
+        ParcelFileDescriptor.AutoCloseInputStream(
+            ui.executeShellCommand("rm -f /sdcard/DCIM/OpenCamera/$name"),
+        ).use { it.readBytes() }
+        ParcelFileDescriptor.AutoCloseInputStream(
+            ui.executeShellCommand(
+                "am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE " +
+                    "-d file:///sdcard/DCIM/OpenCamera/$name",
+            ),
+        ).use { it.readBytes() }
+    }
+}

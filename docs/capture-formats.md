@@ -45,7 +45,7 @@ Unit coverage: `CaptureFormatTest` (10 tests).
 
 ### Visible selector
 
-`CaptureFormatControlView` is added above the exposure pill in `activity_main.xml` and attached in `MainActivity.onCreate()`.
+`CaptureFormatControlView` lives in `activity_main.xml` and is attached in `MainActivity.onCreate()`. It is hidden under the Compose cover and acts as the format controller: the Compose format pill (`ModernCameraScreen`) calls `selectFormat()`, reads `getRequestedFormat()`, `getEffectiveFormat()`, and `isRawAvailable()`, and polls the same upstream preference. The description below applies to both the legacy view and the Compose pill.
 
 - Three segments in a translucent rounded bar: `JPG`, `RAW`, `JPG+RAW`.
 - Selected segment uses the teal accent fill; unselected segments are light text on the dark translucent bar.
