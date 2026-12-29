@@ -63,13 +63,13 @@ The camera engine stays in its upstream packages. The fork adds a UI/state layer
    +--------------------+
 ```
 
-### UI layer (planned)
+### UI layer
 
-- New code lives under a fork-owned package such as `com.example.opencameraui.*`, separate from the upstream Java packages.
+- New code lives under fork-owned packages `com.example.opencameraui.*`, separate from the upstream Java packages.
 - Jetpack Compose renders the camera controls as an overlay; the existing `Preview` view stays underneath.
-- A `CameraUiState` holder / ViewModel exposes observable state: camera and lens capabilities, exposure state, live ISO, capture format, flash/timer state, capture-in-progress state, and errors.
-- A bridge observes `Preview` / `MyApplicationInterface` callbacks and forwards user intents to existing methods. Compose must not call camera-controller internals directly.
-- `MainActivity` remains the lifecycle and permissions host. Existing preference screens remain available as the "Advanced settings" fallback until individual screens are replaced.
+- `CameraScreenBridge` polls `Preview`, `MainActivity`, and the three fork controllers into an immutable `CameraScreenState` (`CameraScreenState.kt`); user intents call existing public `MainActivity` / `Preview` / controller methods. Compose does not call camera-controller internals directly.
+- `MainActivity` remains the lifecycle and permissions host. Legacy controls remain in the XML hierarchy under an opaque cover (they still drive upstream `MainUI`/`OnScreenIcons` visibility logic and back the fork controls as controllers), while the Compose view is on top of the preview.
+- Existing preference screens remain the "Advanced settings" fallback until individual screens are replaced; More opens the upstream quick-options popup above Compose. Details: [compose-camera-screen.md](compose-camera-screen.md).
 - New Compose code is introduced incrementally so the app stays installable and usable at every step.
 
 ### Engine changes (planned)
@@ -93,7 +93,9 @@ Detailed shutter-priority design: [exposure-engine.md](exposure-engine.md).
 - Rear quick-lens support is implemented as `BackLensCatalog`, `QuickLensResolver`, `QuickLensPreferences`, and `MainActivity` methods under `com.example.opencameraui.lens`. See [lens-selection.md](lens-selection.md).
 - The fork defaults to Camera2 via `PreferenceKeys.CameraAPIPreferenceDefault`.
 - Capture formats are implemented as `CaptureFormat` plus `CaptureFormatControlView`, a visible `JPG / RAW / JPG+RAW` selector above the exposure pill. It writes upstream's `preference_raw`; `JPG ↔ RAW`-capable changes reconfigure the camera session, while `RAW ↔ JPG+RAW` changes only the save policy. See [capture-formats.md](capture-formats.md).
-- The legacy XML UI is still the main camera UI. It hosts three fork controls: `QuickLensControlView` (rear `0.6x · 1x · 3x` row + assignment sheet), `CaptureFormatControlView` (`JPG / RAW / JPG+RAW` selector), and `ShutterPriorityControlView` (Exposure pill + sheet with Auto toggles and sliders). The backing engine implements all four Auto/manual combinations; the exposure class name is kept from the first shutter-priority-only iteration. The full Compose camera screen remains to be built.
+- The camera screen is now the modern Compose screen (`com.example.opencameraui.ui.compose`): top bar (flash, PHOTO/VIDEO, More, Settings), bottom stack (quick lenses, capture format, exposure pill/sheet), capture bar (gallery thumbnail, Canvas shutter, camera switch), and translucent no-scrim Compose sheets for eyes-free exposure/lens editing. `ModernCameraUi.attach()` adds an opaque cover above the legacy views, clears legacy View elevations so elevated pills cannot bleed through, brings the real preview and a `ComposeView` to the front, and keeps `popup_container` above Compose for the legacy quick-options popup.
+- The legacy XML views stay in the hierarchy under the cover. The three fork overlay views still act as controllers for the Compose screen: `ShutterPriorityControlView` (exposure prefs/migration + `snapshot()`, `toggleShutterAuto()`, `toggleIsoAuto()`), `CaptureFormatControlView` (format prefs + `isRawAvailable()`), and `QuickLensControlView` (lens switching/assignment). The backing engine implements all four Auto/manual combinations; the exposure class name is kept from the first shutter-priority-only iteration.
+- `DrawPreview` keeps the live ISO/shutter line, `RAW ONLY` badge, focus brackets, grid guides, peaking/zebra, and zoom text on the preview, but hides the legacy time/storage/battery/multi-camera HUD lines for the Compose screen. See [compose-camera-screen.md](compose-camera-screen.md).
 
 ## Upstream merge policy
 
@@ -110,3 +112,4 @@ Detailed shutter-priority design: [exposure-engine.md](exposure-engine.md).
 - When the app controls exposure (`AE_MODE_OFF`), the OEM's automatic exposure and flash precapture do not run. JPEGs may therefore look different from the stock camera in those modes; DNGs are unaffected as raw captures.
 - Automatic flash is not available in shutter-priority mode. Manual/torch fill can be supported separately.
 - RAW requires the Camera2 `RAW` capability and is gated per camera/lens. RAW is unavailable in video mode and vendor extension sessions.
+- The Compose Material3 UI requires `minSdkVersion 24` (Android 7.0) and `compileSdk 37.1`. The legacy Pause-preview overlay is not yet rendered above the Compose screen (the preference defaults off).

@@ -140,9 +140,9 @@ Upstream caps preview exposure at 1/5 s. Both the slider grid and the ISO-priori
 - **Preview start:** if the fork control has claimed exposure, the requested program is applied again. Full manual applies immediately; loop modes arm a baseline first.
 - **Video mode:** software loops and manual still exposure are deactivated when preview starts in video mode; the requested still program is restored when returning to photo mode.
 
-## Visible control on the current camera screen
+## Visible controls on the camera screen
 
-Until the modern Compose camera screen replaces the legacy UI, `ShutterPriorityControlView` is overlaid on `MainActivity` (`activity_main.xml`).
+The camera screen is now the Compose screen described in [compose-camera-screen.md](compose-camera-screen.md). Its exposure pill and translucent no-scrim sheet read `ShutterPriorityControlView.snapshot()` and call the same `selectShutterSpeed`, `selectIso`, `toggleShutterAuto`, `toggleIsoAuto`, and `setShutterAuto`/`setIsoAuto` actions, so all four programs below are identical on both surfaces. The original `ShutterPriorityControlView` pill/sheet described in this section remains in the XML layout under the Compose cover and acts as the exposure controller/persistence owner (it still polls its hidden pill and holds the preference migration).
 
 ### Pill
 
