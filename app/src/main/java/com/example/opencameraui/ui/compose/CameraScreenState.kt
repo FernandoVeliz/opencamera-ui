@@ -1,6 +1,7 @@
 package com.example.opencameraui.ui.compose
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.hardware.camera2.CameraExtensionCharacteristics
 import android.os.Handler
 import android.os.Looper
@@ -24,6 +25,15 @@ data class PhotoModeOption(
     val label: String,
     val description: String,
     val selected: Boolean,
+)
+
+/** One single-choice camera processing setting shown on the Compose-native Processing screen. */
+data class ProcessingChoice(
+    val key: String,
+    val title: String,
+    val entries: List<String>,
+    val values: List<String>,
+    val selectedValue: String,
 )
 
 /** Immutable state polled from the camera engine for the modern Compose camera screen. */
@@ -52,6 +62,7 @@ data class CameraScreenState(
     val resolutionIndex: Int = 0,
     val whiteBalanceEntries: List<String> = emptyList(),
     val whiteBalanceIndex: Int = 0,
+    val processingChoices: List<ProcessingChoice> = emptyList(),
     val timerEntries: List<String> = emptyList(),
     val timerIndex: Int = 0,
     val repeatEntries: List<String> = emptyList(),
@@ -129,6 +140,43 @@ class CameraScreenBridge(
         val width = parts[0].toIntOrNull() ?: return null
         val height = parts[1].toIntOrNull() ?: return null
         return width to height
+    }
+
+    // Processing screen (Compose-native Processing category). Keep the last non-empty option
+    // lists so the choices stay visible while the camera briefly reconfigures after a change.
+    private var cachedAntiBanding: List<String>? = null
+    private var cachedEdgeModes: List<String>? = null
+    private var cachedNoiseReductionModes: List<String>? = null
+
+    private fun processingChoice(
+        sharedPrefs: SharedPreferences,
+        key: String,
+        titleRes: Int,
+        defaultValue: String,
+        supported: List<String>?,
+        labelFor: (String) -> String,
+    ): ProcessingChoice? {
+        val current = sharedPrefs.getString(key, defaultValue) ?: defaultValue
+        val cameraOpen = preview.getCameraController() != null
+        val values: List<String>
+        val entries: List<String>
+        if (!supported.isNullOrEmpty()) {
+            values = supported
+            entries = supported.map(labelFor)
+        } else {
+            // Mirrors PreferenceSubProcessing: hide an unsupported option list unless the camera is
+            // closed and a non-default value is already saved (so the user can restore the default).
+            if (cameraOpen || current == defaultValue) return null
+            values = listOf(current)
+            entries = listOf(labelFor(current))
+        }
+        return ProcessingChoice(
+            key = key,
+            title = activity.getString(titleRes),
+            entries = entries,
+            values = values,
+            selectedValue = current,
+        )
     }
 
     /** White-balance entries + raw values, matching the legacy PopupView white-balance list. */
@@ -275,6 +323,26 @@ class CameraScreenBridge(
             CameraController.WHITE_BALANCE_DEFAULT,
         ) ?: CameraController.WHITE_BALANCE_DEFAULT
         val whiteBalanceIndex = whiteBalanceValues.indexOf(whiteBalancePref).coerceAtLeast(0)
+        if (cameraReady) {
+            preview.getSupportedAntiBanding()?.takeIf { it.isNotEmpty() }?.let { cachedAntiBanding = it.toList() }
+            preview.getSupportedEdgeModes()?.takeIf { it.isNotEmpty() }?.let { cachedEdgeModes = it.toList() }
+            preview.getSupportedNoiseReductionModes()?.takeIf { it.isNotEmpty() }?.let { cachedNoiseReductionModes = it.toList() }
+        }
+        val mainUI = activity.getMainUI()
+        val processingChoices = listOfNotNull(
+            processingChoice(
+                sharedPrefs, PreferenceKeys.AntiBandingPreferenceKey, R.string.preference_antibanding,
+                CameraController.ANTIBANDING_DEFAULT, cachedAntiBanding,
+            ) { mainUI.getEntryForAntiBanding(it) },
+            processingChoice(
+                sharedPrefs, PreferenceKeys.EdgeModePreferenceKey, R.string.preference_edge_mode,
+                CameraController.EDGE_MODE_DEFAULT, cachedEdgeModes,
+            ) { mainUI.getEntryForNoiseReductionMode(it) },
+            processingChoice(
+                sharedPrefs, PreferenceKeys.CameraNoiseReductionModePreferenceKey, R.string.preference_noise_reduction_mode,
+                CameraController.NOISE_REDUCTION_MODE_DEFAULT, cachedNoiseReductionModes,
+            ) { mainUI.getEntryForNoiseReductionMode(it) },
+        )
         val timerPref = sharedPrefs.getString(PreferenceKeys.TimerPreferenceKey, "0") ?: "0"
         val timerIndex = timerValues.indexOf(timerPref).coerceAtLeast(0)
         val repeatPref = sharedPrefs.getString(PreferenceKeys.RepeatModePreferenceKey, "1") ?: "1"
@@ -316,6 +384,7 @@ class CameraScreenBridge(
             resolutionIndex = resolutionIndex,
             whiteBalanceEntries = whiteBalanceLabels,
             whiteBalanceIndex = whiteBalanceIndex,
+            processingChoices = processingChoices,
             timerEntries = timerEntries,
             timerIndex = timerIndex,
             repeatEntries = repeatEntries,
@@ -465,6 +534,15 @@ class CameraScreenBridge(
             resolutionApplyRunnable,
             if (activity.getApplicationInterface().isCameraExtensionPref()) 800L else 400L,
         )
+    }
+
+    /** Apply one Processing setting choice (anti-banding / edge mode / noise reduction mode). */
+    fun setProcessingChoice(key: String, value: String) {
+        val prefs = PreferenceManager.getDefaultSharedPreferences(activity)
+        if (prefs.getString(key, null) == value) return
+        prefs.edit().putString(key, value).apply()
+        // Processing preferences reconfigure the camera driver; keep the Compose settings screen open.
+        activity.updateForSettings(true, "", true, false)
     }
 
     fun stepWhiteBalance(delta: Int) {

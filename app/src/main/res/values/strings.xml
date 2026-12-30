@@ -142,6 +142,7 @@
     <string name="ocui_settings_location_summary">GPS location, compass direction and timestamp data.</string>
     <string name="ocui_settings_processing">Processing</string>
     <string name="ocui_settings_processing_summary">Anti-banding, edge mode and noise-reduction mode.</string>
+    <string name="ocui_settings_processing_unavailable">Processing options are not available because the camera is not ready.</string>
     <string name="ocui_settings_manager">Settings manager</string>
     <string name="ocui_settings_manager_summary">Save, restore or reset all Open Camera preferences.</string>
     <string name="ocui_settings_licences">Open source licences</string>

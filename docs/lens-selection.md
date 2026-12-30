@@ -105,14 +105,18 @@ The pure assignment rules (ordering, last-lens rule, unknown IDs, fallback choic
 ## Status
 
 - Pure label/selection logic and tests are implemented and pass (12 unit tests in `QuickLensResolverTest`, 8 in `QuickLensSelectionTest`).
-- **Zoom/lens sync (`fix/pinch-lens-sync`, 2026-12-29):** `QuickLensZoom` + `QuickLensZoomTest` (5 unit tests) added for lens/zoom mapping and reachability; `MainActivity.selectBackLens()/getSelectedBackLensId()` and `QuickLensControlView` updated as described above; `LensProbeInstrumentedTest` updated to cover zoom-based selection, zoom-derived selected lens, and logical zoom support after selection. **Compiled only** (`assembleDebug`, `assembleDebugAndroidTest`, `compileDebugUnitTestKotlin`), tests not yet run per user request ("Let's run tests later").
+- **Zoom/lens sync (`fix/pinch-lens-sync`, verified on the Edge 50 Pro 2026-12-29):** `QuickLensZoom` + `QuickLensZoomTest` (5 unit tests) added for lens/zoom mapping and reachability; `MainActivity.selectBackLens()/getSelectedBackLensId()` and `QuickLensControlView` updated as described above. On the Edge 50 Pro the logical camera's zoom range reaches all three lenses (`zoomRatio` 0.63 for 0.6x, 1.0 for 1x, 2.73 for 3x), so every quick-lens tap stays on the logical camera (`prefPhysical=null`, `supportsZoom=true`, ISO max 25500) and pinch-to-zoom remains available after manual selection. `LensProbeInstrumentedTest` passed and logged:
+  - `SWITCHED quick lens id=2 -> selectedLens=2 prefPhysical=null cameraIndex=0 supportsZoom=true zoomRatio=1.0`
+  - `SWITCHED quick lens id=3 -> selectedLens=3 prefPhysical=null cameraIndex=0 supportsZoom=true zoomRatio=0.63`
+  - `SWITCHED quick lens id=5 -> selectedLens=5 prefPhysical=null cameraIndex=0 supportsZoom=true zoomRatio=2.73`
+  - `zoomTo telephoto lens 5 index=119` and `zoomTo primary lens 2 index=34` both updated `getSelectedBackLensId()` accordingly.
+  - Local unit tests: 133 pass (128 + 5 `QuickLensZoomTest`); device: Compose class 4/4, full fork suite 11/11, including `QuickLensControlInstrumentedTest` with shutter priority, RAW persistence and active-lens hide fallback.
 - Previous behavior verified on the Edge 50 Pro before the zoom-based change (historical):
   - default quick lenses resolve to IDs `[3, 2, 5]` with labels `[0.6x, 1x, 3x]`;
   - assigning `[5, 3]` produces `[3x, 0.6x]`; an explicit empty assignment hides the selector; reset restores defaults;
   - `selectBackLens()` opened physical cameras `2`, `3`, and `5` through logical camera `0`, with previews starting successfully and `getSelectedBackLensId()` reporting the chosen lens;
   - the lens ranges reported after switching matched the HAL data: physical `2` has max ISO 25500 and max exposure 252.8 ms; physical `3` and `5` have max ISO 1600 and max exposure about 250 ms.
-  - With zoom-based selection the camera stays logical where reachable, so those per-physical-lens ISO/exposure ranges are no longer expected after a quick-lens tap; on-device re-verification is needed (see follow-ups).
-- `QuickLensControlInstrumentedTest` passed on the Edge 50 Pro (2026-12-28) for the physical-switch implementation and covers the visible controls end to end:
+- `QuickLensControlInstrumentedTest` passed on the Edge 50 Pro (2026-12-28 for the physical-switch implementation, and again 2026-12-29 on the zoom-based implementation) and covers the visible controls end to end:
   - the row becomes visible on the back camera and lists `[0.6x, 1x, 3x]` for IDs `[3, 2, 5]`;
   - opening the sheet hides the row; hiding every non-active lens leaves only the active lens, and removing the last lens is rejected; **Reset** restores all lenses;
   - switching to a non-primary lens through the row updates `getSelectedBackLensId()` and the highlighted button;
@@ -128,7 +132,7 @@ The pure assignment rules (ordering, last-lens rule, unknown IDs, fallback choic
 
 ## Follow-ups
 
-- **Verify the zoom-based lens selection on the Edge 50 Pro** (not yet run): check the logical camera's zoom range (whether 0.6x is reachable by zoom), that tapping 0.6x/1x/3x keeps pinch-to-zoom working, that pinching updates the highlighted quick lens, that a lens outside the logical zoom range still falls back to its physical camera, and that shutter priority / RAW / capture behave with the logical camera zoomed to the lens (ISO range is now the logical camera's). Update the checklist and tests if the device exposes any differences.
+- **Zoom-based lens selection** is verified on the Edge 50 Pro (2026-12-29) by `LensProbeInstrumentedTest`, `QuickLensControlInstrumentedTest` and the full Compose suite. A manual pinch gesture check of the highlight following the zoom in real time is still worth doing on the next visual pass; on other devices, a lens outside the logical camera's zoom range falls back to its physical camera automatically (`QuickLensZoom.canReachByZoom`).
 - The sheet lists lenses widest to narrowest and does not offer drag-to-reorder, although `assignQuickBackLenses()` preserves custom order. A future reorder affordance can use that API without engine changes.
 - The row is intentionally hidden in video mode; lens choice there remains the legacy camera switcher.
 - A logical rear camera with only one physical lens shows a single quick button plus **Edit**; a dedicated/simplified single-lens case has not been checked on another device.
