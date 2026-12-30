@@ -12,6 +12,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -309,6 +310,28 @@ class ModernCameraScreenInstrumentedTest {
         categories.forEach { tag ->
             composeRule.onNodeWithTag(tag).performScrollTo().assertExists()
         }
+
+        // Settings search finds settings across categories, shows breadcrumbs, and opens the result.
+        composeRule.onNodeWithTag("settings_search").performTextInput("shutter sound")
+        waitNode("settings_search_result_controls_preference_shutter_sound")
+        composeRule.onNodeWithContentDescription("Shutter sound. Settings › Camera controls").assertExists()
+        composeRule.onNodeWithTag("settings_search_result_controls_preference_shutter_sound")
+            .performScrollTo().performClick()
+        waitNode("settings_controls")
+        composeRule.onNodeWithTag("settings_back").performScrollTo().performClick()
+        waitNoNode("settings_controls")
+        waitNode("settings_hub")
+
+        // Duplicate setting names show distinct breadcrumbs (Preview vs Main screen More options).
+        composeRule.onNodeWithTag("settings_search").performTextInput("grid")
+        waitNode("settings_search_result_preview_preference_grid")
+        waitNode("settings_search_result_more_grid")
+        composeRule.onNodeWithContentDescription("Show a grid. Settings › Preview › GUIDES, HUD AND OVERLAYS")
+            .assertExists()
+        composeRule.onNodeWithContentDescription("Show a grid. Main screen › More options").assertExists()
+        composeRule.onNodeWithTag("settings_search_clear").performClick()
+        waitNoNode("settings_search_result_more_grid")
+        composeRule.onNodeWithTag("settings_item_photo").performScrollTo().assertExists()
 
         // Photo is Compose-native: open it in place, check representative rows, Back to hub.
         composeRule.onNodeWithTag("settings_item_photo").performScrollTo().performClick()
