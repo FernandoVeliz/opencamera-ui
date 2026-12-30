@@ -1,6 +1,6 @@
 # OpenCam UI — Handoff
 
-_Last updated: 2026-12-30 (choice-card label overlap fix; branch `fix/settings-choice-label-overlap`)_
+_Last updated: 2026-12-30 (after PR #43 merge)_
 
 ## Project in one paragraph
 
@@ -21,8 +21,8 @@ OpenCam UI is an independent GPLv3 Android camera app forked from Open Camera `v
 
 ## Current Git state
 
-- `main` is at `0555d860` (`docs: update handoff after PR #41 merge (#42)`), matching `origin/main`. Working branch for the choice-card label overlap fix is `fix/settings-choice-label-overlap` (PR pending at time of writing); working tree has code + docs/test changes.
-- Everything is merged and CI green through PR #42. Recent merged work:
+- `main` is at `c49e102b` (`fix: keep choice-card titles above their options (#43)`), matching `origin/main`. Working tree is clean; feature branch deleted.
+- Everything is merged and CI green through PR #43. Recent merged work:
   - PR #17 `8716825d` — photo-mode descriptions/Repeat/Focus/NR steppers/Compose HUD.
   - PR #18 `b5d2c632` — Compose settings hub + `PreferenceSubHostFragment`.
   - PR #20 `fa90543c` — hub Back-to-hub, icon-only flash, background-free stepped sliders with tick/milestone labels, Resolution + White balance steppers in More.
@@ -42,7 +42,8 @@ OpenCam UI is an independent GPLv3 Android camera app forked from Open Camera `v
   - PR #40 `eb413715` — update handoff after PR #39 merge.
   - PR #41 `fbd442f4` — settings search history (recent searches persisted/clearable) + result tap scrolls/highlights target setting section across settings screens and More sheet; tests + docs.
   - PR #42 `0555d860` — update handoff after PR #41 merge.
-- Latest full verification (2026-12-30, Edge 50 Pro, `fix/settings-choice-label-overlap`): **133 JVM unit tests pass** (100 fork + 28 upstream + 5 `QuickLensZoomTest`), local `assembleDebug`/`assembleDebugAndroidTest` pass, `ModernCameraScreenInstrumentedTest` **4/4 pass**, full fork suite **11/11 pass** (XML `tests="11" failures="0" errors="0"`). New media from the suite (`IMG_20261230_004447.jpg`) was deleted and rescanned; `/sdcard/DCIM/OpenCamera` back at the 278-file baseline; stay-awake 0; device prefs restored (including Grid none / Timer 0, search history key absent), rotation restored to 0/0, app force-stopped. Wireless ADB remained `192.168.100.10:41365`. Choice-card layout regression assertion verifies Photo Image format title sits above its option card; multiple Compose retries were needed only for test-harness IME coordinate taps/offscreen bounds measurement (history actions use semantics OnClick; option is scrolled before bounds check).
+  - PR #43 `c49e102b` — fix choice-card label overlap (PreviewChoiceCard single Column root) + layout regression assertion.
+- Latest full verification (2026-12-30, Edge 50 Pro, PR #43 branch): **133 JVM unit tests pass** (100 fork + 28 upstream + 5 `QuickLensZoomTest`), local `assembleDebug`/`assembleDebugAndroidTest` pass, `ModernCameraScreenInstrumentedTest` **4/4 pass**, full fork suite **11/11 pass** (XML `tests="11" failures="0" errors="0"`). New media from the suite (`IMG_20261230_004447.jpg`) was deleted and rescanned; `/sdcard/DCIM/OpenCamera` back at the 278-file baseline; stay-awake 0; device prefs restored (including Grid none / Timer 0, search history key absent), rotation restored to 0/0, app force-stopped. Wireless ADB remained `192.168.100.10:41365`. Choice-card layout regression assertion verifies Photo Image format title sits above its option card; multiple Compose retries were needed only for test-harness IME coordinate taps/offscreen bounds measurement (history actions use semantics OnClick; option is scrolled before bounds check).
 
 ## Build / environment
 
@@ -185,7 +186,7 @@ $classes = "com.example.opencameraui.ui.compose.ModernCameraScreenInstrumentedTe
   & $adb -s $env:ANDROID_SERIAL shell "am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/DCIM/OpenCamera/<file>"
   ```
   only for files created by the session; confirm via before/after sorted listing.
-- Device state at handoff (after the 2026-12-29/30 search-history/jump device run): JPG (`preference_raw_no`), Auto shutter + ISO, Pause preview off, Auto-level off, Timer 0, Grid none, default quick lenses, WB auto, show_whats_new true, Camera API Camera2, new Photo/Video/Controls prefs at defaults, search history key absent, rotation accelerometer_rotation 0 / user_rotation 0, stay-awake `false` (`settings get global stay_on_while_plugged_in` → `0`), app force-stopped; installed APK is the `fix/settings-choice-label-overlap` debug build (based on `main` at `0555d860`). Media baseline `/sdcard/DCIM/OpenCamera` = 278 files. Wireless ADB was connected as `192.168.100.10:41365` (port may change on re-enable). Ask the user again before touching the phone.
+- Device state at handoff (after the 2026-12-29/30 search-history/jump device run): JPG (`preference_raw_no`), Auto shutter + ISO, Pause preview off, Auto-level off, Timer 0, Grid none, default quick lenses, WB auto, show_whats_new true, Camera API Camera2, new Photo/Video/Controls prefs at defaults, search history key absent, rotation accelerometer_rotation 0 / user_rotation 0, stay-awake `false` (`settings get global stay_on_while_plugged_in` → `0`), app force-stopped; installed APK is the PR #43 debug build (same code as `main` at `c49e102b`). Media baseline `/sdcard/DCIM/OpenCamera` = 278 files. Wireless ADB was connected as `192.168.100.10:41365` (port may change on re-enable). Ask the user again before touching the phone.
 
 ## Remaining backlog (priority order)
 
