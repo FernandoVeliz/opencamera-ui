@@ -206,6 +206,14 @@ class ModernCameraScreenInstrumentedTest {
         waitNode("more_sheet")
         composeRule.onNodeWithTag("photo_mode_std").assertExists()
         composeRule.onNodeWithContentDescription("Standard: Standard single photo").assertExists()
+        // The info button opens the help sheet explaining each photo mode; Done closes it.
+        composeRule.onNodeWithTag("photo_mode_help").performClick()
+        waitNode("photo_mode_help_sheet")
+        composeRule.onNodeWithTag("photo_mode_help_row_std").assertExists()
+        composeRule.onNodeWithText("Standard single photo").assertExists()
+        composeRule.onNodeWithTag("photo_mode_help_done").performClick()
+        waitNoNode("photo_mode_help_sheet")
+        waitNode("more_sheet")
         composeRule.onNodeWithTag("resolution_next").performScrollTo().assertExists()
         composeRule.onNodeWithTag("timer_next").assertExists()
         composeRule.onNodeWithTag("focus_next").performScrollTo().assertExists()
@@ -347,8 +355,8 @@ class ModernCameraScreenInstrumentedTest {
         waitNode("settings_hub")
         composeRule.onNodeWithTag("settings_item_legacy").performScrollTo().performClick()
         composeRule.waitUntil(12_000) { activity.getPreferenceFragment() != null }
-        // Returning from the legacy root list also lands back on the settings hub.
-        composeRule.runOnUiThread { activity.fragmentManager.popBackStackImmediate() }
+        // System Back closes the legacy root list and returns to the settings hub (not the camera).
+        composeRule.runOnUiThread { activity.onBackPressedDispatcher.onBackPressed() }
         composeRule.waitUntil(15_000) { activity.getPreferenceFragment() == null }
         waitNode("settings_hub")
         composeRule.onNodeWithTag("settings_back").performScrollTo().performClick()

@@ -22,6 +22,7 @@ import net.sourceforge.opencamera.preview.Preview
 /** One photo mode choice shown in the Compose More sheet. */
 data class PhotoModeOption(
     val prefValue: String,
+    val shortLabel: String,
     val label: String,
     val description: String,
     val selected: Boolean,
@@ -216,24 +217,25 @@ class CameraScreenBridge(
     private data class PhotoModeDef(
         val mode: MyApplicationInterface.PhotoMode,
         val prefValue: String,
+        val shortLabelRes: Int,
         val labelRes: Int,
         val descriptionRes: Int,
     )
 
     private val photoModeDefs = listOf(
-        PhotoModeDef(MyApplicationInterface.PhotoMode.Standard, "preference_photo_mode_std", R.string.photo_mode_standard_full, R.string.photo_mode_desc_standard),
-        PhotoModeDef(MyApplicationInterface.PhotoMode.NoiseReduction, "preference_photo_mode_noise_reduction", R.string.photo_mode_noise_reduction_full, R.string.photo_mode_desc_noise_reduction),
-        PhotoModeDef(MyApplicationInterface.PhotoMode.DRO, "preference_photo_mode_dro", R.string.photo_mode_dro, R.string.photo_mode_desc_dro),
-        PhotoModeDef(MyApplicationInterface.PhotoMode.HDR, "preference_photo_mode_hdr", R.string.photo_mode_hdr, R.string.photo_mode_desc_hdr),
-        PhotoModeDef(MyApplicationInterface.PhotoMode.Panorama, "preference_photo_mode_panorama", R.string.photo_mode_panorama_full, R.string.photo_mode_desc_panorama),
-        PhotoModeDef(MyApplicationInterface.PhotoMode.FastBurst, "preference_photo_mode_fast_burst", R.string.photo_mode_fast_burst_full, R.string.photo_mode_desc_fast_burst),
-        PhotoModeDef(MyApplicationInterface.PhotoMode.ExpoBracketing, "preference_photo_mode_expo_bracketing", R.string.photo_mode_expo_bracketing_full, R.string.photo_mode_desc_expo_bracketing),
-        PhotoModeDef(MyApplicationInterface.PhotoMode.FocusBracketing, "preference_photo_mode_focus_bracketing", R.string.photo_mode_focus_bracketing_full, R.string.photo_mode_desc_focus_bracketing),
-        PhotoModeDef(MyApplicationInterface.PhotoMode.X_Auto, "preference_photo_mode_x_auto", R.string.photo_mode_x_auto_full, R.string.photo_mode_desc_x_auto),
-        PhotoModeDef(MyApplicationInterface.PhotoMode.X_HDR, "preference_photo_mode_x_hdr", R.string.photo_mode_x_hdr_full, R.string.photo_mode_desc_x_hdr),
-        PhotoModeDef(MyApplicationInterface.PhotoMode.X_Night, "preference_photo_mode_x_night", R.string.photo_mode_x_night_full, R.string.photo_mode_desc_x_night),
-        PhotoModeDef(MyApplicationInterface.PhotoMode.X_Bokeh, "preference_photo_mode_x_bokeh", R.string.photo_mode_x_bokeh_full, R.string.photo_mode_desc_x_bokeh),
-        PhotoModeDef(MyApplicationInterface.PhotoMode.X_Beauty, "preference_photo_mode_x_beauty", R.string.photo_mode_x_beauty_full, R.string.photo_mode_desc_x_beauty),
+        PhotoModeDef(MyApplicationInterface.PhotoMode.Standard, "preference_photo_mode_std", R.string.photo_mode_standard, R.string.photo_mode_standard_full, R.string.photo_mode_desc_standard),
+        PhotoModeDef(MyApplicationInterface.PhotoMode.NoiseReduction, "preference_photo_mode_noise_reduction", R.string.photo_mode_noise_reduction, R.string.photo_mode_noise_reduction_full, R.string.photo_mode_desc_noise_reduction),
+        PhotoModeDef(MyApplicationInterface.PhotoMode.DRO, "preference_photo_mode_dro", R.string.photo_mode_dro, R.string.photo_mode_dro, R.string.photo_mode_desc_dro),
+        PhotoModeDef(MyApplicationInterface.PhotoMode.HDR, "preference_photo_mode_hdr", R.string.photo_mode_hdr, R.string.photo_mode_hdr, R.string.photo_mode_desc_hdr),
+        PhotoModeDef(MyApplicationInterface.PhotoMode.Panorama, "preference_photo_mode_panorama", R.string.photo_mode_panorama, R.string.photo_mode_panorama_full, R.string.photo_mode_desc_panorama),
+        PhotoModeDef(MyApplicationInterface.PhotoMode.FastBurst, "preference_photo_mode_fast_burst", R.string.photo_mode_fast_burst, R.string.photo_mode_fast_burst_full, R.string.photo_mode_desc_fast_burst),
+        PhotoModeDef(MyApplicationInterface.PhotoMode.ExpoBracketing, "preference_photo_mode_expo_bracketing", R.string.photo_mode_expo_bracketing, R.string.photo_mode_expo_bracketing_full, R.string.photo_mode_desc_expo_bracketing),
+        PhotoModeDef(MyApplicationInterface.PhotoMode.FocusBracketing, "preference_photo_mode_focus_bracketing", R.string.photo_mode_focus_bracketing, R.string.photo_mode_focus_bracketing_full, R.string.photo_mode_desc_focus_bracketing),
+        PhotoModeDef(MyApplicationInterface.PhotoMode.X_Auto, "preference_photo_mode_x_auto", R.string.photo_mode_x_auto, R.string.photo_mode_x_auto_full, R.string.photo_mode_desc_x_auto),
+        PhotoModeDef(MyApplicationInterface.PhotoMode.X_HDR, "preference_photo_mode_x_hdr", R.string.photo_mode_x_hdr, R.string.photo_mode_x_hdr_full, R.string.photo_mode_desc_x_hdr),
+        PhotoModeDef(MyApplicationInterface.PhotoMode.X_Night, "preference_photo_mode_x_night", R.string.photo_mode_x_night, R.string.photo_mode_x_night_full, R.string.photo_mode_desc_x_night),
+        PhotoModeDef(MyApplicationInterface.PhotoMode.X_Bokeh, "preference_photo_mode_x_bokeh", R.string.photo_mode_x_bokeh, R.string.photo_mode_x_bokeh_full, R.string.photo_mode_desc_x_bokeh),
+        PhotoModeDef(MyApplicationInterface.PhotoMode.X_Beauty, "preference_photo_mode_x_beauty", R.string.photo_mode_x_beauty, R.string.photo_mode_x_beauty_full, R.string.photo_mode_desc_x_beauty),
     )
 
     private fun focusOptions(
@@ -312,6 +314,7 @@ class CameraScreenBridge(
             .map {
                 PhotoModeOption(
                     prefValue = it.prefValue,
+                    shortLabel = context.getString(it.shortLabelRes),
                     label = context.getString(it.labelRes),
                     description = context.getString(it.descriptionRes),
                     selected = it.mode == currentPhotoMode,

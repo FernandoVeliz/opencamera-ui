@@ -126,6 +126,7 @@ fun ModernCameraScreen(bridge: CameraScreenBridge) {
         var sheet by remember { mutableStateOf(CameraSheet.NONE) }
         var showSettingsHub by remember { mutableStateOf(false) }
         var settingsPage by remember { mutableStateOf<ComposeSettingsPage?>(null) }
+        var showPhotoModeHelp by remember { mutableStateOf(false) }
         var galleryImage by remember { mutableStateOf<ImageBitmap?>(null) }
         var lastGalleryRef by remember { mutableStateOf<Bitmap?>(null) }
 
@@ -149,15 +150,20 @@ fun ModernCameraScreen(bridge: CameraScreenBridge) {
         if (sheet == CameraSheet.LENSES && state.selectedLensId == null) sheet = CameraSheet.NONE
 
         BackHandler(enabled = showSettingsHub || sheet != CameraSheet.NONE) {
-            if (showSettingsHub) {
-                if (settingsPage != null) {
-                    // Back from a Compose-native category screen returns to the settings hub.
-                    settingsPage = null
-                } else {
-                    showSettingsHub = false
+            when {
+                showSettingsHub -> {
+                    if (settingsPage != null) {
+                        // Back from a Compose-native category screen returns to the settings hub.
+                        settingsPage = null
+                    } else {
+                        showSettingsHub = false
+                    }
                 }
-            } else {
-                sheet = CameraSheet.NONE
+                showPhotoModeHelp -> showPhotoModeHelp = false
+                else -> {
+                    showPhotoModeHelp = false
+                    sheet = CameraSheet.NONE
+                }
             }
         }
 
@@ -234,6 +240,7 @@ fun ModernCameraScreen(bridge: CameraScreenBridge) {
                     },
                     onMore = {
                         if (current.popupOpen) bridge.closePopup()
+                        showPhotoModeHelp = false
                         sheet = CameraSheet.MORE
                     },
                     onSettings = {
@@ -343,13 +350,26 @@ fun ModernCameraScreen(bridge: CameraScreenBridge) {
                     onStepGrid = { delta -> bridge.stepGrid(delta) },
                     onToggleAutoStabilise = { bridge.toggleAutoStabilise() },
                     onAllSettings = {
+                        showPhotoModeHelp = false
                         sheet = CameraSheet.NONE
                         settingsPage = null
                         showSettingsHub = true
                     },
-                    onDismiss = { sheet = CameraSheet.NONE },
+                    onShowPhotoModeHelp = { showPhotoModeHelp = true },
+                    onDismiss = {
+                        showPhotoModeHelp = false
+                        sheet = CameraSheet.NONE
+                    },
                 )
                 CameraSheet.NONE -> Unit
+            }
+
+            // Photo mode help sheet (opened from the More sheet's info button) -------------------
+            if (showPhotoModeHelp && sheet == CameraSheet.MORE) {
+                PhotoModeHelpSheet(
+                    photoModes = current.photoModes,
+                    onDismiss = { showPhotoModeHelp = false },
+                )
             }
 
             // Pause-preview actions ---------------------------------------------------
@@ -1535,6 +1555,7 @@ private fun MoreSheet(
     onStepGrid: (Int) -> Unit,
     onToggleAutoStabilise: () -> Unit,
     onAllSettings: () -> Unit,
+    onShowPhotoModeHelp: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -1561,60 +1582,90 @@ private fun MoreSheet(
             )
 
             if (!state.isVideo && state.photoModes.isNotEmpty()) {
-                Text(
-                    text = context.getString(R.string.ocui_more_photo_mode),
-                    color = OcTextSecondary,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.1.sp,
-                    modifier = Modifier.padding(top = 18.dp, bottom = 8.dp),
-                )
-                for ((index, option) in state.photoModes.withIndex()) {
-                    val selected = option.selected
-                    val shortKey = option.prefValue.removePrefix("preference_photo_mode_")
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 18.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = context.getString(R.string.ocui_more_photo_mode),
+                        color = OcTextSecondary,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.1.sp,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .background(OcRaised)
+                            .border(1.dp, OcStroke, CircleShape)
+                            .clickable(role = Role.Button, onClick = onShowPhotoModeHelp)
+                            .semantics {
+                                contentDescription = context.getString(R.string.ocui_more_photo_mode_help_cd)
+                            }
+                            .testTag("photo_mode_help"),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "?",
+                            color = OcAccent,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
+                // Compact two-column grid with short labels; full names/explanations live in the
+                // inline help sheet opened by the "?" button.
+                for (row in state.photoModes.chunked(2)) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(40.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(if (selected) OcAccent else OcRaised)
-                            .clickable(enabled = !selected, role = Role.RadioButton) {
-                                onPhotoMode(option.prefValue)
-                            }
-                            .semantics {
-                                contentDescription = "${option.label}: ${option.description}"
-                                this.selected = selected
-                            }
-                            .testTag("photo_mode_$shortKey")
-                            .padding(horizontal = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                            .padding(bottom = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Text(
-                            text = option.label,
-                            color = if (selected) OcOnAccent else OcTextPrimary,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.width(122.dp),
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = option.description,
-                            color = if (selected) OcOnAccent.copy(alpha = 0.86f) else OcTextSecondary,
-                            fontSize = 10.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
+                        for (option in row) {
+                            val selected = option.selected
+                            val shortKey = option.prefValue.removePrefix("preference_photo_mode_")
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(40.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(if (selected) OcAccent else OcRaised)
+                                    .clickable(enabled = !selected, role = Role.RadioButton) {
+                                        onPhotoMode(option.prefValue)
+                                    }
+                                    .semantics {
+                                        contentDescription = "${option.label}: ${option.description}"
+                                        this.selected = selected
+                                    }
+                                    .testTag("photo_mode_$shortKey")
+                                    .padding(horizontal = 8.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = option.shortLabel,
+                                    color = if (selected) OcOnAccent else OcTextPrimary,
+                                    fontSize = 12.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        if (row.size == 1) {
+                            Spacer(Modifier.weight(1f))
+                        }
                     }
-                    if (index < state.photoModes.lastIndex) Spacer(Modifier.height(6.dp))
                 }
             }
 
             if (!state.isVideo && state.resolutionEntries.isNotEmpty()) {
                 MoreStepperRow(
-                    label = context.getString(R.string.preference_resolution),
+                    label = context.getString(R.string.ocui_more_resolution),
                     value = state.resolutionEntries.getOrNull(state.resolutionIndex).orEmpty(),
                     canPrev = state.resolutionIndex > 0,
                     canNext = state.resolutionIndex < state.resolutionEntries.lastIndex,
@@ -1808,6 +1859,8 @@ private fun MoreStepperRow(
                 color = OcTextPrimary,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(start = 6.dp).weight(1f),
             )
             Text(
@@ -2174,9 +2227,68 @@ private fun SheetPanel(
 }
 
 @Composable
+private fun PhotoModeHelpSheet(
+    photoModes: List<PhotoModeOption>,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    SheetPanel(onDismiss = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(start = 20.dp, end = 20.dp, bottom = 24.dp)
+                .testTag("photo_mode_help_sheet"),
+        ) {
+            SheetHandle()
+            SheetHeader(
+                title = context.getString(R.string.ocui_photo_mode_help_title),
+                onDone = onDismiss,
+                doneTag = "photo_mode_help_done",
+            )
+            Text(
+                text = context.getString(R.string.ocui_photo_mode_help_subtitle),
+                color = OcTextSecondary,
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
+                modifier = Modifier.padding(top = 4.dp, bottom = 6.dp),
+            )
+            for (option in photoModes) {
+                val shortKey = option.prefValue.removePrefix("preference_photo_mode_")
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(OcRaised)
+                        .testTag("photo_mode_help_row_$shortKey")
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                ) {
+                    Text(
+                        text = option.label,
+                        color = if (option.selected) OcAccent else OcTextPrimary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        text = option.description,
+                        color = OcTextSecondary,
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp,
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun SheetHeader(
     title: String,
     onDone: () -> Unit,
+    doneTag: String = "sheet_done",
 ) {
     val context = LocalContext.current
     Box(modifier = Modifier.fillMaxWidth()) {
@@ -2193,7 +2305,7 @@ private fun SheetHeader(
                 .clip(RoundedCornerShape(12.dp))
                 .clickable(role = Role.Button, onClick = onDone)
                 .semantics { contentDescription = context.getString(R.string.ocui_modern_done) }
-                .testTag("sheet_done")
+                .testTag(doneTag)
                 .padding(horizontal = 10.dp, vertical = 8.dp),
         ) {
             Text(
