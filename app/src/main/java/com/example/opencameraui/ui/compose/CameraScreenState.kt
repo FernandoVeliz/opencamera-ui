@@ -29,6 +29,7 @@ private const val MAX_SETTINGS_SEARCH_HISTORY = 10
 // preferences (not engine settings) so the strip customizes instantly without reconfiguring the
 // camera. The last non-off value of each multi-value shortcut is remembered for one-tap toggling.
 const val QUICK_CONTROLS_VISIBLE_KEY = "ocui_quick_controls_visible"
+const val QUICK_CONTROLS_COLLAPSED_KEY = "ocui_quick_controls_collapsed"
 private const val QUICK_CONTROL_KEY_PREFIX = "ocui_quick_control_"
 private const val QUICK_HISTOGRAM_LAST_KEY = "ocui_quick_histogram_last"
 private const val QUICK_GRID_LAST_KEY = "ocui_quick_grid_last"
@@ -166,6 +167,10 @@ data class CameraScreenState(
     val resolutionIndex: Int = 0,
     val videoResolutionEntries: List<String> = emptyList(),
     val videoResolutionIndex: Int = 0,
+    val videoStabilizationLabel: String = "",
+    val videoOutputFormatLabel: String = "",
+    val videoMaxDurationLabel: String = "",
+    val videoRecordAudio: Boolean = true,
     val whiteBalanceEntries: List<String> = emptyList(),
     val whiteBalanceIndex: Int = 0,
     val processingChoices: List<ProcessingChoice> = emptyList(),
@@ -173,6 +178,7 @@ data class CameraScreenState(
     val guiToggles: List<SettingsToggle> = emptyList(),
     val quickControlToggles: List<SettingsToggle> = emptyList(),
     val quickControlsVisible: Boolean = true,
+    val quickControlsCollapsed: Boolean = false,
     val quickControls: List<QuickControl> = emptyList(),
     val previewChoices: List<SettingsChoice> = emptyList(),
     val previewToggles: List<SettingsToggle> = emptyList(),
@@ -1596,6 +1602,25 @@ class CameraScreenBridge(
             refreshVideoCaches(fpsValue)
         }
         val videoResolutionIndex = videoResolutionIndexFor(sharedPrefs, videoQualityKey, cachedVideoQualityValues)
+        val videoRecordAudio = sharedPrefs.getBoolean(PreferenceKeys.RecordAudioPreferenceKey, true)
+        val videoStabilizationLabel = if (
+            sharedPrefs.getBoolean(PreferenceKeys.VideoStabilizationPreferenceKey, false)
+        ) "On" else "Off"
+        val videoFormatPref = sharedPrefs.getString(
+            PreferenceKeys.VideoFormatPreferenceKey, "preference_video_output_format_default",
+        ) ?: "preference_video_output_format_default"
+        val videoOutputFormatLabel = videoOutputFormatEntries.getOrNull(
+            videoOutputFormatValues.indexOf(videoFormatPref),
+        ) ?: videoFormatPref
+        val videoMaxDurationPref = sharedPrefs.getString(
+            PreferenceKeys.VideoMaxDurationPreferenceKey, "0",
+        ) ?: "0"
+        val videoMaxDurationLabel = if (videoMaxDurationPref == "0") {
+            "unlimited"
+        } else {
+            videoMaxDurationEntries.getOrNull(videoMaxDurationValues.indexOf(videoMaxDurationPref))
+                ?: videoMaxDurationPref
+        }
         val photoItems = buildPhotoItems(sharedPrefs, cachedCameraId, physical)
         val videoItems = buildVideoItems(sharedPrefs, videoQualityKey, videoFpsKey, videoHighSpeed)
         val controlsItems = buildControlsItems(sharedPrefs)
@@ -1604,6 +1629,7 @@ class CameraScreenBridge(
         // the Preview/GUI settings that own them. Defaults show Histogram, Grid, Timer, Auto-level
         // and Focus peaking (where supported); Zebra and Location are opt-in.
         val quickControlsVisible = sharedPrefs.getBoolean(QUICK_CONTROLS_VISIBLE_KEY, true)
+        val quickControlsCollapsed = sharedPrefs.getBoolean(QUICK_CONTROLS_COLLAPSED_KEY, false)
         val histogramPref = sharedPrefs.getString(PreferenceKeys.HistogramPreferenceKey, HISTOGRAM_OFF)
             ?: HISTOGRAM_OFF
         val focusPeakingPref = sharedPrefs.getString(PreferenceKeys.FocusPeakingPreferenceKey, FOCUS_PEAKING_OFF)
@@ -1710,6 +1736,10 @@ class CameraScreenBridge(
             resolutionIndex = resolutionIndex,
             videoResolutionEntries = cachedVideoQualityEntries,
             videoResolutionIndex = videoResolutionIndex,
+            videoStabilizationLabel = videoStabilizationLabel,
+            videoOutputFormatLabel = videoOutputFormatLabel,
+            videoMaxDurationLabel = videoMaxDurationLabel,
+            videoRecordAudio = videoRecordAudio,
             whiteBalanceEntries = whiteBalanceLabels,
             whiteBalanceIndex = whiteBalanceIndex,
             processingChoices = processingChoices,
@@ -1717,6 +1747,7 @@ class CameraScreenBridge(
             guiToggles = guiToggles,
             quickControlToggles = quickControlToggles,
             quickControlsVisible = quickControlsVisible,
+            quickControlsCollapsed = quickControlsCollapsed,
             quickControls = quickControls,
             previewChoices = previewChoices,
             previewToggles = previewToggles,
@@ -2476,6 +2507,12 @@ class CameraScreenBridge(
     fun setQuickControlsVisible(visible: Boolean) {
         PreferenceManager.getDefaultSharedPreferences(activity).edit()
             .putBoolean(QUICK_CONTROLS_VISIBLE_KEY, visible)
+            .apply()
+    }
+
+    fun setQuickControlsCollapsed(collapsed: Boolean) {
+        PreferenceManager.getDefaultSharedPreferences(activity).edit()
+            .putBoolean(QUICK_CONTROLS_COLLAPSED_KEY, collapsed)
             .apply()
     }
 

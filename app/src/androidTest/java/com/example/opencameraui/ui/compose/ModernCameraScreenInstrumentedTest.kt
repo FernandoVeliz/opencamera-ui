@@ -683,6 +683,7 @@ class ModernCameraScreenInstrumentedTest {
         // Use fresh-install defaults for the quick-controls strip so the assertions are stable.
         prefs().edit()
             .remove(QUICK_CONTROLS_VISIBLE_KEY)
+            .remove(QUICK_CONTROLS_COLLAPSED_KEY)
             .putString("preference_histogram", "preference_histogram_off")
             .putString("preference_grid", "preference_grid_none")
             .putString("preference_timer", "0")
@@ -743,29 +744,32 @@ class ModernCameraScreenInstrumentedTest {
             waitNoNode("quick_timer_picker")
             waitSelected("quick_control_timer", false)
 
-            // Auto-level chip toggles the shared auto-stabilise preference.
+            // Auto-level chip toggles the shared auto-stabilise preference. It sits further along
+            // the horizontal rail, so invoke its semantics click directly.
             if (composeRule.onAllNodesWithTag("quick_control_auto_level").fetchSemanticsNodes().isNotEmpty()) {
-                composeRule.onNodeWithTag("quick_control_auto_level").performClick()
+                composeRule.onNodeWithTag("quick_control_auto_level")
+                    .performSemanticsAction(SemanticsActions.OnClick)
                 composeRule.waitUntil(8_000) {
                     prefs().getBoolean("preference_auto_stabilise", false)
                 }
                 waitSelected("quick_control_auto_level", true)
-                composeRule.onNodeWithTag("quick_control_auto_level").performClick()
+                composeRule.onNodeWithTag("quick_control_auto_level")
+                    .performSemanticsAction(SemanticsActions.OnClick)
                 composeRule.waitUntil(8_000) {
                     !prefs().getBoolean("preference_auto_stabilise", true)
                 }
                 waitSelected("quick_control_auto_level", false)
             }
 
-            // The strip collapses to a compact pill and expands again.
+            // The strip collapses to a compact header and expands again.
             composeRule.onNodeWithTag("quick_controls_collapse").performClick()
             waitNode("quick_controls_expand")
             waitNoNode("quick_controls_strip")
-            composeRule.waitUntil(8_000) { !prefs().getBoolean(QUICK_CONTROLS_VISIBLE_KEY, true) }
+            composeRule.waitUntil(8_000) { prefs().getBoolean(QUICK_CONTROLS_COLLAPSED_KEY, false) }
             composeRule.onNodeWithTag("quick_controls_expand").performClick()
             waitNode("quick_controls_strip")
             waitNode("quick_control_histogram")
-            composeRule.waitUntil(8_000) { prefs().getBoolean(QUICK_CONTROLS_VISIBLE_KEY, true) }
+            composeRule.waitUntil(8_000) { !prefs().getBoolean(QUICK_CONTROLS_COLLAPSED_KEY, true) }
 
             // Customization lives under On-screen GUI > Quick controls and is searchable.
             composeRule.onNodeWithTag("modern_settings").performClick()
@@ -804,6 +808,7 @@ class ModernCameraScreenInstrumentedTest {
         } finally {
             prefs().edit()
                 .remove(QUICK_CONTROLS_VISIBLE_KEY)
+                .remove(QUICK_CONTROLS_COLLAPSED_KEY)
                 .remove("ocui_settings_search_history")
                 .remove("ocui_quick_histogram_last")
                 .remove("ocui_quick_grid_last")
