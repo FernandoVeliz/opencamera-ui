@@ -348,15 +348,13 @@ fun ModernCameraScreen(bridge: CameraScreenBridge) {
                     }
                 }
                 BoxWithConstraints(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(OcBg),
+                    modifier = Modifier.fillMaxSize(),
                 ) {
                     val compactLandscape = maxHeight < 560.dp && maxWidth > maxHeight
-                    // Live viewfinder area: the real Preview renders underneath; Compose draws
-                    // the camera overlay controls and the readout.
+                    // Live viewfinder area: the real Preview renders underneath, so this overlay
+                    // must stay transparent. Only the control deck paints its own surface.
                     val finderContent: @Composable (Modifier) -> Unit = { boxModifier ->
-                        Box(modifier = boxModifier.background(Color(0xFF06070A))) {
+                        Box(modifier = boxModifier) {
                             Column(
                                 modifier = Modifier
                                     .align(Alignment.TopCenter)

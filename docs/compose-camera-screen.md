@@ -233,6 +233,10 @@ The jump-to-setting wrappers in the previous change wrapped each choice card in 
 - **Cleanup:** new captures `IMG_20261230_143852.jpg` (first full run) and `IMG_20261230_144405.jpg` (post-layout-refactor full run) were deleted and rescanned; `/sdcard/DCIM/OpenCamera` now has **279 files** (baseline includes the user's pre-existing `IMG_20261230_133331.dng`); stay-awake `0`; `accelerometer_rotation=0`, `user_rotation=0`, `wm set-ignore-orientation-request=false`; device prefs restored (JPG, Auto shutter/ISO, pause preview off, auto-level off, timer 0, grid none, histogram off, search/quick-control keys absent); app force-stopped. The full 12-test fork suite was rerun after the compact-landscape layout refactor and passed **12/12** again.
 - **Still needs manual review:** visual appearance of the new palette/typography across device screens, chip rail density and horizontal scroll affordance, sheet scrims and bottom-sheet picker transitions, settings card grouping, and the new landscape side-panel layout.
 
+### Follow-up — viewfinder overlay transparency (branch `fix/viewfinder-overlay-transparency`, 2026-12-30)
+
+The redesign initially painted `OcBg` on the root `BoxWithConstraints` and `#06070A` on the finder `Box`, which sat above the real `Preview` and hid the live viewfinder until a sheet opened (sheets hid the main layout, so the preview showed through). Both backgrounds were removed: the root layout and finder overlay are transparent, and only the bottom control deck (portrait/tablet deck and compact-landscape 300 dp side panel) paints `OcBg`. Verified locally (133 unit tests + debug/androidTest builds) and on the Edge 50 Pro: Compose suite **5/5 pass**; live app portrait screenshot confirmed non-uniform preview pixels in the finder region (mean 6.1, std 15.3, max 220.9 vs the flat dark surface), media baseline 279 unchanged, orientation override/rotation 0/0/stay-awake restored, app force-stopped.
+
 ### On-device verification — quick-controls strip (branch `feat/quick-controls-strip`, 2026-12-30)
 
 - **Local:** 133 JVM unit tests pass; `assembleDebug`/`assembleDebugAndroidTest` compile.
