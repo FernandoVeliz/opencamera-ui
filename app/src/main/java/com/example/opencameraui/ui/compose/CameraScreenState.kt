@@ -52,6 +52,7 @@ data class SettingsToggle(
     val title: String,
     val summary: String,
     val checked: Boolean,
+    val enabled: Boolean = true,
 )
 
 /** Immutable state polled from the camera engine for the modern Compose camera screen. */
@@ -86,6 +87,7 @@ data class CameraScreenState(
     val previewChoices: List<SettingsChoice> = emptyList(),
     val previewToggles: List<SettingsToggle> = emptyList(),
     val ghostImageAlpha: Int = 50,
+    val locationToggles: List<SettingsToggle> = emptyList(),
     val timerEntries: List<String> = emptyList(),
     val timerIndex: Int = 0,
     val repeatEntries: List<String> = emptyList(),
@@ -494,6 +496,35 @@ class CameraScreenBridge(
         previewToggles.add(previewToggle(PreferenceKeys.TakePhotoBorderPreferenceKey, R.string.preference_take_photo_border, R.string.preference_take_photo_border_summary, true))
         val ghostImageAlpha = (sharedPrefs.getString(PreferenceKeys.GhostImageAlphaPreferenceKey, "50") ?: "50")
             .toIntOrNull()?.coerceIn(5, 80) ?: 50
+        // Compose-native Location settings category.
+        val locationEnabled = sharedPrefs.getBoolean(PreferenceKeys.LocationPreferenceKey, false)
+        val locationToggles = listOf(
+            SettingsToggle(
+                PreferenceKeys.LocationPreferenceKey,
+                context.getString(R.string.preference_location),
+                context.getString(R.string.preference_location_summary),
+                locationEnabled,
+            ),
+            SettingsToggle(
+                PreferenceKeys.GPSDirectionPreferenceKey,
+                context.getString(R.string.preference_gps_direction),
+                context.getString(R.string.preference_gps_direction_summary),
+                sharedPrefs.getBoolean(PreferenceKeys.GPSDirectionPreferenceKey, false),
+            ),
+            SettingsToggle(
+                PreferenceKeys.AddYPRToComments,
+                context.getString(R.string.preference_comment_ypr),
+                context.getString(R.string.preference_comment_ypr_summary),
+                sharedPrefs.getBoolean(PreferenceKeys.AddYPRToComments, false),
+            ),
+            SettingsToggle(
+                PreferenceKeys.RequireLocationPreferenceKey,
+                context.getString(R.string.preference_require_location),
+                context.getString(R.string.preference_require_location_summary),
+                sharedPrefs.getBoolean(PreferenceKeys.RequireLocationPreferenceKey, false),
+                enabled = locationEnabled,
+            ),
+        )
         val timerPref = sharedPrefs.getString(PreferenceKeys.TimerPreferenceKey, "0") ?: "0"
         val timerIndex = timerValues.indexOf(timerPref).coerceAtLeast(0)
         val repeatPref = sharedPrefs.getString(PreferenceKeys.RepeatModePreferenceKey, "1") ?: "1"
@@ -541,6 +572,7 @@ class CameraScreenBridge(
             previewChoices = previewChoices,
             previewToggles = previewToggles,
             ghostImageAlpha = ghostImageAlpha,
+            locationToggles = locationToggles,
             timerEntries = timerEntries,
             timerIndex = timerIndex,
             repeatEntries = repeatEntries,
@@ -767,6 +799,23 @@ class CameraScreenBridge(
             }
             else -> activity.getApplicationInterface().getDrawPreview().updateSettings()
         }
+    }
+
+    // ----- Compose-native Location settings -----------------------------------------------
+
+    fun setLocationToggle(key: String, checked: Boolean) {
+        val prefs = PreferenceManager.getDefaultSharedPreferences(activity)
+        prefs.edit().putBoolean(key, checked).apply()
+        when (key) {
+            PreferenceKeys.LocationPreferenceKey,
+            PreferenceKeys.GPSDirectionPreferenceKey -> {
+                // Enable/disable GPS listeners (may request location permission like the legacy
+                // Location settings screen when geotagging is turned on).
+                activity.initLocation()
+                activity.getMainUI().getOnScreenIcons().updateOnScreenIcons()
+            }
+        }
+        activity.getApplicationInterface().getDrawPreview().updateSettings()
     }
 
     private fun applyGuiPreferenceChange(key: String) {

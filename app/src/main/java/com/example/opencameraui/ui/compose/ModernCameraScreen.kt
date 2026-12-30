@@ -109,7 +109,7 @@ import kotlin.math.roundToInt
 
 private enum class CameraSheet { NONE, LENSES, FORMAT, MORE }
 
-private enum class ComposeSettingsPage { PROCESSING, GUI, PREVIEW }
+private enum class ComposeSettingsPage { PROCESSING, GUI, PREVIEW, LOCATION }
 
 /**
  * Modern Compose camera screen laid over the existing Open Camera preview.
@@ -209,6 +209,12 @@ fun ModernCameraScreen(bridge: CameraScreenBridge) {
                         onStepGhostAlpha = { delta -> bridge.stepGhostImageAlpha(delta) },
                         onBack = { settingsPage = null },
                     )
+                } else if (page == ComposeSettingsPage.LOCATION) {
+                    LocationSettingsScreen(
+                        toggles = current.locationToggles,
+                        onToggle = { key, checked -> bridge.setLocationToggle(key, checked) },
+                        onBack = { settingsPage = null },
+                    )
                 } else {
                     SettingsHub(
                         onOpenCategory = { fragmentClassName ->
@@ -219,6 +225,8 @@ fun ModernCameraScreen(bridge: CameraScreenBridge) {
                                 settingsPage = ComposeSettingsPage.GUI
                             } else if (fragmentClassName == PreferenceSubPreview::class.java.name) {
                                 settingsPage = ComposeSettingsPage.PREVIEW
+                            } else if (fragmentClassName == PreferenceSubLocation::class.java.name) {
+                                settingsPage = ComposeSettingsPage.LOCATION
                             } else {
                                 bridge.openSettingsSubScreen(fragmentClassName)
                             }
@@ -977,7 +985,7 @@ private fun PreviewSettingsScreen(
             )
             SettingsSectionHeader(context.getString(R.string.ocui_settings_preview_section_layout))
             for (choice in choices.filter { it.key in layoutKeys }) {
-                PreviewChoiceCard(choice = choice, onChoice = onChoice)
+                PreviewChoiceCard(choice = choice, tagPrefix = "preview", onChoice = onChoice)
                 if (choice.key == PreferenceKeys.GhostImagePreferenceKey) {
                     Spacer(Modifier.height(8.dp))
                     MoreStepperRow(
@@ -993,11 +1001,11 @@ private fun PreviewSettingsScreen(
             }
             SettingsSectionHeader(context.getString(R.string.ocui_settings_preview_section_overlays))
             for (choice in choices.filter { it.key !in layoutKeys }) {
-                PreviewChoiceCard(choice = choice, onChoice = onChoice)
+                PreviewChoiceCard(choice = choice, tagPrefix = "preview", onChoice = onChoice)
             }
             SettingsSectionHeader(context.getString(R.string.ocui_settings_preview_section_indicators))
             for (toggle in toggles) {
-                PreviewToggleRow(toggle = toggle, onToggle = onToggle)
+                SettingsToggleRow(toggle = toggle, tagPrefix = "preview", onToggle = onToggle)
             }
         }
     }
@@ -1006,6 +1014,7 @@ private fun PreviewSettingsScreen(
 @Composable
 private fun PreviewChoiceCard(
     choice: SettingsChoice,
+    tagPrefix: String,
     onChoice: (String, String) -> Unit,
 ) {
     Text(
@@ -1038,7 +1047,7 @@ private fun PreviewChoiceCard(
                         contentDescription = "${choice.title}: $entry"
                         this.selected = selected
                     }
-                    .testTag("preview_choice_${choice.key}_$value")
+                    .testTag("${tagPrefix}_choice_${choice.key}_$value")
                     .padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -1065,8 +1074,9 @@ private fun PreviewChoiceCard(
 }
 
 @Composable
-private fun PreviewToggleRow(
+private fun SettingsToggleRow(
     toggle: SettingsToggle,
+    tagPrefix: String,
     onToggle: (String, Boolean) -> Unit,
 ) {
     val checked = toggle.checked
@@ -1076,12 +1086,13 @@ private fun PreviewToggleRow(
             .padding(top = 8.dp)
             .clip(RoundedCornerShape(14.dp))
             .background(OcRaised)
-            .clickable(role = Role.Checkbox) { onToggle(toggle.key, !checked) }
+            .clickable(enabled = toggle.enabled, role = Role.Checkbox) { onToggle(toggle.key, !checked) }
             .semantics {
                 contentDescription = "${toggle.title}. ${toggle.summary}"
                 this.selected = checked
             }
-            .testTag("preview_toggle_${toggle.key}")
+            .alpha(if (toggle.enabled) 1f else 0.45f)
+            .testTag("${tagPrefix}_toggle_${toggle.key}")
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -1120,6 +1131,71 @@ private fun PreviewToggleRow(
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Bold,
                 )
+            }
+        }
+    }
+}
+
+/** Compose-native replacement for the legacy Location settings category. */
+@Composable
+private fun LocationSettingsScreen(
+    toggles: List<SettingsToggle>,
+    onToggle: (String, Boolean) -> Unit,
+    onBack: () -> Unit,
+) {
+    val context = LocalContext.current
+    Surface(
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag("settings_location"),
+        color = OcHubBackground,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 28.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(OcBarSurface)
+                        .border(1.dp, OcStroke, CircleShape)
+                        .clickable(role = Role.Button, onClick = onBack)
+                        .semantics { contentDescription = context.getString(R.string.ocui_settings_back) }
+                        .testTag("settings_back"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "‹",
+                        color = OcTextPrimary,
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Text(
+                    text = context.getString(R.string.ocui_settings_location),
+                    color = OcTextPrimary,
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+            Text(
+                text = context.getString(R.string.ocui_settings_location_summary),
+                color = OcTextSecondary,
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
+                modifier = Modifier.padding(top = 10.dp),
+            )
+            for (toggle in toggles) {
+                SettingsToggleRow(toggle = toggle, tagPrefix = "location", onToggle = onToggle)
             }
         }
     }
