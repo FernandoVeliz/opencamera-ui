@@ -4,6 +4,7 @@ import android.os.ParcelFileDescriptor
 import android.preference.PreferenceManager
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -322,7 +323,44 @@ class ModernCameraScreenInstrumentedTest {
         waitNoNode("settings_controls")
         waitNode("settings_hub")
 
+        // Tapping the search bar shows previous searches; choosing one reruns it.
+        composeRule.onNodeWithTag("settings_search").performClick()
+        waitNode("settings_search_history_0")
+        composeRule.onNodeWithContentDescription("shutter sound").assertExists()
+        composeRule.onNodeWithTag("settings_search_history_0").performClick()
+        waitNode("settings_search_result_controls_preference_shutter_sound")
+        composeRule.onNodeWithTag("settings_search_clear").performClick()
+        waitNoNode("settings_search_result_controls_preference_shutter_sound")
+        composeRule.onNodeWithTag("settings_search").performClick()
+        waitNode("settings_search_history_clear")
+        composeRule.onNodeWithTag("settings_search_history_clear").performClick()
+        waitNoNode("settings_search_history_0")
+
+        // A search result jumps to that section on the category page instead of the top.
+        composeRule.onNodeWithTag("settings_search").performClick()
+        composeRule.onNodeWithTag("settings_search").performTextInput("histogram")
+        waitNode("settings_search_result_preview_preference_histogram")
+        composeRule.onNodeWithTag("settings_search_result_preview_preference_histogram")
+            .performScrollTo().performClick()
+        waitNode("settings_preview")
+        composeRule.waitUntil(8_000) {
+            try {
+                composeRule.onNodeWithText("Show a histogram").assertIsDisplayed()
+                true
+            } catch (e: AssertionError) {
+                false
+            }
+        }
+        composeRule.onNodeWithTag("settings_back").performScrollTo().performClick()
+        waitNoNode("settings_preview")
+        waitNode("settings_hub")
+        composeRule.onNodeWithTag("settings_search").performClick()
+        waitNode("settings_search_history_0")
+        composeRule.onNodeWithTag("settings_search_history_clear").performClick()
+        waitNoNode("settings_search_history_0")
+
         // Duplicate setting names show distinct breadcrumbs (Preview vs Main screen More options).
+        composeRule.onNodeWithTag("settings_search").performClick()
         composeRule.onNodeWithTag("settings_search").performTextInput("grid")
         waitNode("settings_search_result_preview_preference_grid")
         waitNode("settings_search_result_more_grid")

@@ -20,6 +20,19 @@ import net.sourceforge.opencamera.R
 import net.sourceforge.opencamera.cameracontroller.CameraController
 import net.sourceforge.opencamera.preview.Preview
 import net.sourceforge.opencamera.remotecontrol.DeviceScanner
+import java.util.Locale
+
+private const val SETTINGS_SEARCH_HISTORY_KEY = "ocui_settings_search_history"
+private const val MAX_SETTINGS_SEARCH_HISTORY = 10
+
+private fun parseSettingsSearchHistory(raw: String?): List<String> {
+    if (raw.isNullOrEmpty()) return emptyList()
+    return raw.split('\n')
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+        .distinctBy { it.lowercase(Locale.ROOT) }
+        .take(MAX_SETTINGS_SEARCH_HISTORY)
+}
 
 /** One photo mode choice shown in the Compose More sheet. */
 data class PhotoModeOption(
@@ -131,6 +144,7 @@ data class CameraScreenState(
     val ghostImageAlpha: Int = 50,
     val locationToggles: List<SettingsToggle> = emptyList(),
     val cameraApiChoice: SettingsChoice? = null,
+    val settingsSearchHistory: List<String> = emptyList(),
     val photoItems: List<SettingsItem> = emptyList(),
     val videoItems: List<SettingsItem> = emptyList(),
     val controlsItems: List<SettingsItem> = emptyList(),
@@ -1583,6 +1597,9 @@ class CameraScreenBridge(
             ghostImageAlpha = ghostImageAlpha,
             locationToggles = locationToggles,
             cameraApiChoice = cameraApiChoice,
+            settingsSearchHistory = parseSettingsSearchHistory(
+                sharedPrefs.getString(SETTINGS_SEARCH_HISTORY_KEY, null),
+            ),
             photoItems = photoItems,
             videoItems = videoItems,
             controlsItems = controlsItems,
@@ -1893,6 +1910,22 @@ class CameraScreenBridge(
     fun openOnlineHelp() = activity.launchOnlineHelp()
 
     fun openOnlinePrivacyPolicy() = activity.launchOnlinePrivacyPolicy()
+
+    fun recordSettingsSearch(query: String) {
+        val term = query.trim()
+        if (term.isEmpty()) return
+        val prefs = PreferenceManager.getDefaultSharedPreferences(activity)
+        val existing = parseSettingsSearchHistory(prefs.getString(SETTINGS_SEARCH_HISTORY_KEY, null))
+        val updated = (listOf(term) + existing.filterNot { it.equals(term, ignoreCase = true) })
+            .take(MAX_SETTINGS_SEARCH_HISTORY)
+        prefs.edit().putString(SETTINGS_SEARCH_HISTORY_KEY, updated.joinToString("\n")).apply()
+    }
+
+    fun clearSettingsSearchHistory() {
+        PreferenceManager.getDefaultSharedPreferences(activity).edit()
+            .remove(SETTINGS_SEARCH_HISTORY_KEY)
+            .apply()
+    }
 
     fun setCameraApi(value: String) {
         val prefs = PreferenceManager.getDefaultSharedPreferences(activity)
