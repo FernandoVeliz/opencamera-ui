@@ -1,6 +1,6 @@
 # OpenCam UI — Handoff
 
-_Last updated: 2026-12-30 (visual redesign; branch `feat/design-system-redesign`)_
+_Last updated: 2026-12-30 (after PR #47 merge)_
 
 ## Project in one paragraph
 
@@ -21,8 +21,8 @@ OpenCam UI is an independent GPLv3 Android camera app forked from Open Camera `v
 
 ## Current Git state
 
-- `main` is at `e4cb4336` (`docs: update handoff after PR #45 merge (#46)`), matching `origin/main`. Working branch for the visual redesign is `feat/design-system-redesign` (PR pending at time of writing); working tree has code + font/icon assets + test + docs changes.
-- Everything is merged through PR #46. Recent merged work:
+- `main` is at `5bc98020` (`feat: redesign UI with Darkroom instrument design system (#47)`), matching `origin/main`. Working tree is clean; feature branch deleted.
+- Everything is merged and CI green through PR #47. Recent merged work:
   - PR #17 `8716825d` — photo-mode descriptions/Repeat/Focus/NR steppers/Compose HUD.
   - PR #18 `b5d2c632` — Compose settings hub + `PreferenceSubHostFragment`.
   - PR #20 `fa90543c` — hub Back-to-hub, icon-only flash, background-free stepped sliders with tick/milestone labels, Resolution + White balance steppers in More.
@@ -46,7 +46,8 @@ OpenCam UI is an independent GPLv3 Android camera app forked from Open Camera `v
   - PR #44 `837c6d0e` — update handoff after PR #43 merge.
   - PR #45 `538f565d` — customizable quick-controls strip (default Histogram/Grid/Timer/Auto-level/Focus peaking, opt-in Zebra/Location, live toggles/pickers, collapse/expand, On-screen GUI customization + search); tests + docs.
   - PR #46 `e4cb4336` — update handoff after PR #45 merge.
-- Latest full verification (2026-12-30, Edge 50 Pro, `feat/design-system-redesign`): **133 JVM unit tests pass** (100 fork + 28 upstream + 5 `QuickLensZoomTest`), local `assembleDebug`/`assembleDebugAndroidTest` pass, `ModernCameraScreenInstrumentedTest` **5/5 pass**, full fork suite **12/12 pass** (XML `tests="12" failures="0" errors="0"`). The design handoff asked for the Darkroom instrument redesign; device verification ran with `wm set-ignore-orientation-request true` (restored `false` afterward) because the phone was physically landscape while the existing UI test suite assumes portrait coordinates. New captures `IMG_20261230_143852.jpg` and `IMG_20261230_144405.jpg` (second full run after the compact-landscape layout refactor, also 12/12) were deleted and rescanned; `/sdcard/DCIM/OpenCamera` at the **279-file** baseline (includes the user's `IMG_20261230_133331.dng`); stay-awake 0; prefs restored (Histogram off, Grid none / Timer 0, Auto-level off, raw_no, Auto shutter/ISO, pause preview off), rotation 0/0, `wm set-ignore-orientation-request false`, app force-stopped. No `ocui_quick_*` or search-history prefs remained after tests. Wireless ADB remained `192.168.100.10:41365`.
+  - PR #47 `5bc98020` — Darkroom instrument visual redesign (tokens/typography/Space Grotesk, finder + control deck main screen, compact landscape side deck, restyled sheets/pickers/settings hub/rows/headers, quick-controls collapse-state split); tests + docs.
+- Latest full verification (2026-12-30, Edge 50 Pro, PR #47 branch): **133 JVM unit tests pass** (100 fork + 28 upstream + 5 `QuickLensZoomTest`), local `assembleDebug`/`assembleDebugAndroidTest` pass, `ModernCameraScreenInstrumentedTest` **5/5 pass**, full fork suite **12/12 pass** (XML `tests="12" failures="0" errors="0"`). The design handoff asked for the Darkroom instrument redesign; device verification ran with `wm set-ignore-orientation-request true` (restored `false` afterward) because the phone was physically landscape while the existing UI test suite assumes portrait coordinates. New captures `IMG_20261230_143852.jpg` and `IMG_20261230_144405.jpg` (second full run after the compact-landscape layout refactor, also 12/12) were deleted and rescanned; `/sdcard/DCIM/OpenCamera` at the **279-file** baseline (includes the user's `IMG_20261230_133331.dng`); stay-awake 0; prefs restored (Histogram off, Grid none / Timer 0, Auto-level off, raw_no, Auto shutter/ISO, pause preview off), rotation 0/0, `wm set-ignore-orientation-request false`, app force-stopped. No `ocui_quick_*` or search-history prefs remained after tests. Wireless ADB remained `192.168.100.10:41365`.
 - Earlier verification (2026-12-30, PR #45 branch): 133 unit tests, Compose 5/5, full fork suite 12/12; three captures cleaned; media baseline then 278.
 
 ## Build / environment
@@ -194,7 +195,7 @@ $classes = "com.example.opencameraui.ui.compose.ModernCameraScreenInstrumentedTe
   & $adb -s $env:ANDROID_SERIAL shell "am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/DCIM/OpenCamera/<file>"
   ```
   only for files created by the session; confirm via before/after sorted listing.
-- Device state at handoff (after the 2026-12-30 visual-redesign device run): JPG (`preference_raw_no`), Auto shutter + ISO, Pause preview off, Auto-level off, Timer 0, Grid none, Histogram off (`preference_histogram_off`), default quick lenses, WB auto, show_whats_new true, Camera API Camera2, no `ocui_quick_*` or search-history prefs, rotation accelerometer_rotation 0 / user_rotation 0, `wm set-ignore-orientation-request false`, stay-awake `false` (`settings get global stay_on_while_plugged_in` → `0`), app force-stopped; installed APK is the `feat/design-system-redesign` debug build (based on `main` at `e4cb4336`). Media baseline `/sdcard/DCIM/OpenCamera` = 279 files (includes pre-existing user `IMG_20261230_133331.dng`). Wireless ADB was connected as `192.168.100.10:41365` (port may change on re-enable). Ask the user again before touching the phone.
+- Device state at handoff (after the 2026-12-30 visual-redesign device run): JPG (`preference_raw_no`), Auto shutter + ISO, Pause preview off, Auto-level off, Timer 0, Grid none, Histogram off (`preference_histogram_off`), default quick lenses, WB auto, show_whats_new true, Camera API Camera2, no `ocui_quick_*` or search-history prefs, rotation accelerometer_rotation 0 / user_rotation 0, `wm set-ignore-orientation-request false`, stay-awake `false` (`settings get global stay_on_while_plugged_in` → `0`), app force-stopped; installed APK is the PR #47 debug build (same code as `main` at `5bc98020`). Media baseline `/sdcard/DCIM/OpenCamera` = 279 files (includes pre-existing user `IMG_20261230_133331.dng`). Wireless ADB was connected as `192.168.100.10:41365` (port may change on re-enable). Ask the user again before touching the phone.
 
 ## Remaining backlog (priority order)
 
