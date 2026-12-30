@@ -1,6 +1,6 @@
 # OpenCam UI — Handoff
 
-_Last updated: 2026-12-29 (settings hub search with breadcrumbs; branch `feat/settings-search-breadcrumbs`)_
+_Last updated: 2026-12-29 (after PR #39 merge)_
 
 ## Project in one paragraph
 
@@ -21,8 +21,8 @@ OpenCam UI is an independent GPLv3 Android camera app forked from Open Camera `v
 
 ## Current Git state
 
-- `main` is at `bbdbd667` (`docs: update handoff after PR #37 merge (#38)`), matching `origin/main`. Working branch for the settings-search feature is `feat/settings-search-breadcrumbs` (PR pending at time of writing); working tree has code + docs/test changes.
-- Everything is merged and CI green through PR #38. Recent merged work:
+- `main` is at `d7eeee7c` (`feat: settings search with breadcrumbs in the settings hub (#39)`), matching `origin/main`. Working tree is clean; feature branch deleted.
+- Everything is merged and CI green through PR #39. Recent merged work:
   - PR #17 `8716825d` — photo-mode descriptions/Repeat/Focus/NR steppers/Compose HUD.
   - PR #18 `b5d2c632` — Compose settings hub + `PreferenceSubHostFragment`.
   - PR #20 `fa90543c` — hub Back-to-hub, icon-only flash, background-free stepped sliders with tick/milestone labels, Resolution + White balance steppers in More.
@@ -38,7 +38,8 @@ OpenCam UI is an independent GPLv3 Android camera app forked from Open Camera `v
   - PR #36 `4e49e4c6` — update handoff after PR #35 merge.
   - PR #37 `b0fd9811` — video resolution in main-screen More sheet (Video mode) + stepper value-list pickers across More/settings/ghost alpha; direct bridge index setters; tests + docs.
   - PR #38 `bbdbd667` — update handoff after PR #37 merge.
-- Latest full verification (2026-12-29, Edge 50 Pro, `feat/settings-search-breadcrumbs`): **133 JVM unit tests pass** (100 fork + 28 upstream + 5 `QuickLensZoomTest`), local `assembleDebug`/`assembleDebugAndroidTest` pass, `ModernCameraScreenInstrumentedTest` **4/4 pass**, full fork suite **11/11 pass** (XML `tests="11" failures="0" errors="0"`). New media from the suite (`IMG_20261229_233446.jpg`) was deleted and rescanned; `/sdcard/DCIM/OpenCamera` back at the 278-file baseline; stay-awake 0; device prefs restored (including Grid none / Timer 0), rotation restored to 0/0, app force-stopped. First device attempt could not connect because wireless debugging had dropped; mdns showed the new port `192.168.100.10:41365` (reconnected and all tests passed).
+  - PR #39 `d7eeee7c` — settings hub search bar with breadcrumbed results across all settings screens + main-screen More options; tests + docs.
+- Latest full verification (2026-12-29, Edge 50 Pro, PR #39 branch): **133 JVM unit tests pass** (100 fork + 28 upstream + 5 `QuickLensZoomTest`), local `assembleDebug`/`assembleDebugAndroidTest` pass, `ModernCameraScreenInstrumentedTest` **4/4 pass**, full fork suite **11/11 pass** (XML `tests="11" failures="0" errors="0"`). New media from the suite (`IMG_20261229_233446.jpg`) was deleted and rescanned; `/sdcard/DCIM/OpenCamera` back at the 278-file baseline; stay-awake 0; device prefs restored (including Grid none / Timer 0), rotation restored to 0/0, app force-stopped. First device attempt could not connect because wireless debugging had dropped; mdns showed the new port `192.168.100.10:41365` (reconnected and all tests passed).
 
 ## Build / environment
 
@@ -181,7 +182,7 @@ $classes = "com.example.opencameraui.ui.compose.ModernCameraScreenInstrumentedTe
   & $adb -s $env:ANDROID_SERIAL shell "am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/DCIM/OpenCamera/<file>"
   ```
   only for files created by the session; confirm via before/after sorted listing.
-- Device state at handoff (after the 2026-12-29 settings-search device run): JPG (`preference_raw_no`), Auto shutter + ISO, Pause preview off, Auto-level off, Timer 0, Grid none, default quick lenses, WB auto, show_whats_new true, Camera API Camera2, new Photo/Video/Controls prefs at defaults, rotation restored to accelerometer_rotation 0 / user_rotation 0, stay-awake `false` (`settings get global stay_on_while_plugged_in` → `0`), app force-stopped; installed APK is the `feat/settings-search-breadcrumbs` debug build. Media baseline `/sdcard/DCIM/OpenCamera` = 278 files. Wireless ADB was connected as `192.168.100.10:41365` (port may change on re-enable). Ask the user again before touching the phone.
+- Device state at handoff (after the 2026-12-29 settings-search device run): JPG (`preference_raw_no`), Auto shutter + ISO, Pause preview off, Auto-level off, Timer 0, Grid none, default quick lenses, WB auto, show_whats_new true, Camera API Camera2, new Photo/Video/Controls prefs at defaults, rotation restored to accelerometer_rotation 0 / user_rotation 0, stay-awake `false` (`settings get global stay_on_while_plugged_in` → `0`), app force-stopped; installed APK is the PR #39 debug build (same code as `main` at `d7eeee7c`). Media baseline `/sdcard/DCIM/OpenCamera` = 278 files. Wireless ADB was connected as `192.168.100.10:41365` (port may change on re-enable). Ask the user again before touching the phone.
 
 ## Remaining backlog (priority order)
 
