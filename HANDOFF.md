@@ -1,6 +1,6 @@
 # OpenCam UI — Handoff
 
-_Last updated: 2026-12-30 (viewfinder overlay transparency fix; branch `fix/viewfinder-overlay-transparency`)_
+_Last updated: 2026-12-30 (after PR #49 merge)_
 
 ## Project in one paragraph
 
@@ -21,8 +21,8 @@ OpenCam UI is an independent GPLv3 Android camera app forked from Open Camera `v
 
 ## Current Git state
 
-- `main` is at `138dab43` (`docs: update handoff after PR #47 merge (#48)`), matching `origin/main`. Working branch for the viewfinder transparency fix is `fix/viewfinder-overlay-transparency` (PR pending at time of writing); working tree has code + docs changes.
-- Everything is merged through PR #48. Recent merged work:
+- `main` is at `01b0d5ee` (`fix: keep viewfinder transparent above the camera deck (#49)`), matching `origin/main`. Working tree is clean; feature branch deleted.
+- Everything is merged and CI green through PR #49. Recent merged work:
   - PR #17 `8716825d` — photo-mode descriptions/Repeat/Focus/NR steppers/Compose HUD.
   - PR #18 `b5d2c632` — Compose settings hub + `PreferenceSubHostFragment`.
   - PR #20 `fa90543c` — hub Back-to-hub, icon-only flash, background-free stepped sliders with tick/milestone labels, Resolution + White balance steppers in More.
@@ -48,7 +48,8 @@ OpenCam UI is an independent GPLv3 Android camera app forked from Open Camera `v
   - PR #46 `e4cb4336` — update handoff after PR #45 merge.
   - PR #47 `5bc98020` — Darkroom instrument visual redesign (tokens/typography/Space Grotesk, finder + control deck main screen, compact landscape side deck, restyled sheets/pickers/settings hub/rows/headers, quick-controls collapse-state split); tests + docs.
   - PR #48 `138dab43` — update handoff after PR #47 merge.
-- Latest verification (2026-12-30, Edge 50 Pro, `fix/viewfinder-overlay-transparency`): removed the opaque root/finder Compose backgrounds that hid the live viewfinder; local 133 unit tests pass, Compose suite **5/5 pass**; live portrait screenshot of the running app confirmed preview variance in the finder region (mean 6.1, std 15.3, max 220.9) instead of a flat dark surface; media baseline **279** unchanged; `wm set-ignore-orientation-request false`, rotation 0/0, stay-awake 0, app force-stopped.
+  - PR #49 `01b0d5ee` — fix obstructed viewfinder (remove opaque root/finder backgrounds so the live Preview is visible above the deck); docs/test row updated.
+- Latest verification (2026-12-30, Edge 50 Pro, PR #49 branch): removed the opaque root/finder Compose backgrounds that hid the live viewfinder; local 133 unit tests pass, Compose suite **5/5 pass**; live portrait screenshot of the running app confirmed preview variance in the finder region (mean 6.1, std 15.3, max 220.9) instead of a flat dark surface; media baseline **279** unchanged; `wm set-ignore-orientation-request false`, rotation 0/0, stay-awake 0, app force-stopped.
 - Earlier full verification (2026-12-30, Edge 50 Pro, PR #47 branch): **133 JVM unit tests pass** (100 fork + 28 upstream + 5 `QuickLensZoomTest`), local `assembleDebug`/`assembleDebugAndroidTest` pass, `ModernCameraScreenInstrumentedTest` **5/5 pass**, full fork suite **12/12 pass** (XML `tests="12" failures="0" errors="0"`). The design handoff asked for the Darkroom instrument redesign; device verification ran with `wm set-ignore-orientation-request true` (restored `false` afterward) because the phone was physically landscape while the existing UI test suite assumes portrait coordinates. New captures `IMG_20261230_143852.jpg` and `IMG_20261230_144405.jpg` (second full run after the compact-landscape layout refactor, also 12/12) were deleted and rescanned; `/sdcard/DCIM/OpenCamera` at the **279-file** baseline (includes the user's `IMG_20261230_133331.dng`); stay-awake 0; prefs restored (Histogram off, Grid none / Timer 0, Auto-level off, raw_no, Auto shutter/ISO, pause preview off), rotation 0/0, `wm set-ignore-orientation-request false`, app force-stopped. No `ocui_quick_*` or search-history prefs remained after tests. Wireless ADB remained `192.168.100.10:41365`.
 - Earlier verification (2026-12-30, PR #45 branch): 133 unit tests, Compose 5/5, full fork suite 12/12; three captures cleaned; media baseline then 278.
 
@@ -197,7 +198,7 @@ $classes = "com.example.opencameraui.ui.compose.ModernCameraScreenInstrumentedTe
   & $adb -s $env:ANDROID_SERIAL shell "am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/DCIM/OpenCamera/<file>"
   ```
   only for files created by the session; confirm via before/after sorted listing.
-- Device state at handoff (after the 2026-12-30 visual-redesign device run): JPG (`preference_raw_no`), Auto shutter + ISO, Pause preview off, Auto-level off, Timer 0, Grid none, Histogram off (`preference_histogram_off`), default quick lenses, WB auto, show_whats_new true, Camera API Camera2, no `ocui_quick_*` or search-history prefs, rotation accelerometer_rotation 0 / user_rotation 0, `wm set-ignore-orientation-request false`, stay-awake `false` (`settings get global stay_on_while_plugged_in` → `0`), app force-stopped; installed APK is the PR #47 debug build (same code as `main` at `5bc98020`). Media baseline `/sdcard/DCIM/OpenCamera` = 279 files (includes pre-existing user `IMG_20261230_133331.dng`). Wireless ADB was connected as `192.168.100.10:41365` (port may change on re-enable). Ask the user again before touching the phone.
+- Device state at handoff (after the 2026-12-30 visual-redesign device run): JPG (`preference_raw_no`), Auto shutter + ISO, Pause preview off, Auto-level off, Timer 0, Grid none, Histogram off (`preference_histogram_off`), default quick lenses, WB auto, show_whats_new true, Camera API Camera2, no `ocui_quick_*` or search-history prefs, rotation accelerometer_rotation 0 / user_rotation 0, `wm set-ignore-orientation-request false`, stay-awake `false` (`settings get global stay_on_while_plugged_in` → `0`), app force-stopped; installed APK is the PR #49 debug build (same code as `main` at `01b0d5ee`). Media baseline `/sdcard/DCIM/OpenCamera` = 279 files (includes pre-existing user `IMG_20261230_133331.dng`). Wireless ADB was connected as `192.168.100.10:41365` (port may change on re-enable). Ask the user again before touching the phone.
 
 ## Remaining backlog (priority order)
 
