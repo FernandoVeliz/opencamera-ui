@@ -1,6 +1,6 @@
 # OpenCam UI — Handoff
 
-_Last updated: 2026-12-29 (Compose-native Photo/Video/Camera controls migration; branch `feat/compose-remaining-settings`)_
+_Last updated: 2026-12-29 (after PR #35 merge)_
 
 ## Project in one paragraph
 
@@ -21,8 +21,8 @@ OpenCam UI is an independent GPLv3 Android camera app forked from Open Camera `v
 
 ## Current Git state
 
-- `main` is at `4242ab70` (`Refresh handoff for current state (#34)`), matching `origin/main`. Working branch for the remaining settings migration is `feat/compose-remaining-settings` (PR pending at time of writing); working tree has the migration changes, docs updates, and removal of `PreferenceSubHostFragment`.
-- Everything is merged and CI green through PR #34. Recent merged work:
+- `main` is at `83ac1a14` (`feat: Compose-native Photo, Video and Camera controls settings (#35)`), matching `origin/main`. Working tree is clean; feature branch deleted.
+- Everything is merged and CI green through PR #35. Recent merged work:
   - PR #17 `8716825d` — photo-mode descriptions/Repeat/Focus/NR steppers/Compose HUD.
   - PR #18 `b5d2c632` — Compose settings hub + `PreferenceSubHostFragment`.
   - PR #20 `fa90543c` — hub Back-to-hub, icon-only flash, background-free stepped sliders with tick/milestone labels, Resolution + White balance steppers in More.
@@ -34,7 +34,8 @@ OpenCam UI is an independent GPLv3 Android camera app forked from Open Camera `v
   - PR #29 `f6fc6611` — Compose-native Location settings.
   - PR #31 `4e621381` — Compose-native Settings manager, Open source licences and About & misc screens.
   - PR #34 `4242ab70` — refresh handoff for current state.
-- Latest full verification (2026-12-29, Edge 50 Pro, `feat/compose-remaining-settings`): **133 JVM unit tests pass** (100 fork + 28 upstream + 5 `QuickLensZoomTest`), local `assembleDebug`/`assembleDebugAndroidTest` pass, `ModernCameraScreenInstrumentedTest` **4/4 pass**, full fork suite **11/11 pass** (XML `tests="11" failures="0" errors="0"`). New media from the suite (`IMG_20261229_222111.jpg`) was deleted and rescanned; `/sdcard/DCIM/OpenCamera` back at the 277-file baseline; stay-awake 0; device prefs restored and app force-stopped.
+  - PR #35 `83ac1a14` — Compose-native Photo, Video and Camera controls (+ nested Bluetooth remote control) settings; removed `PreferenceSubHostFragment` / `openSettingsSubScreen` / `settings_host_container`; docs + device verification.
+- Latest full verification (2026-12-29, Edge 50 Pro, PR #35 branch): **133 JVM unit tests pass** (100 fork + 28 upstream + 5 `QuickLensZoomTest`), local `assembleDebug`/`assembleDebugAndroidTest` pass, `ModernCameraScreenInstrumentedTest` **4/4 pass**, full fork suite **11/11 pass** (XML `tests="11" failures="0" errors="0"`). New media from the suite (`IMG_20261229_222111.jpg`) was deleted and rescanned; `/sdcard/DCIM/OpenCamera` back at the 277-file baseline; stay-awake 0; device prefs restored and app force-stopped.
 
 ## Build / environment
 
@@ -177,7 +178,7 @@ $classes = "com.example.opencameraui.ui.compose.ModernCameraScreenInstrumentedTe
   & $adb -s $env:ANDROID_SERIAL shell "am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/DCIM/OpenCamera/<file>"
   ```
   only for files created by the session; confirm via before/after sorted listing.
-- Device state at handoff (after the 2026-12-29 device run): JPG (`preference_raw_no`), Auto shutter + ISO, Pause preview off, Auto-level off, Timer 0, Grid none, default quick lenses, WB auto, show_whats_new true, Camera API Camera2, new Photo/Video/Controls prefs at defaults, rotation unchanged (accelerometer_rotation 0 / user_rotation 0), stay-awake `false` (`settings get global stay_on_while_plugged_in` → `0`), app force-stopped; installed APK is the `feat/compose-remaining-settings` debug build. Media baseline `/sdcard/DCIM/OpenCamera` = 277 files. Wireless ADB connected. Ask the user again before touching the phone.
+- Device state at handoff (after the 2026-12-29 device run): JPG (`preference_raw_no`), Auto shutter + ISO, Pause preview off, Auto-level off, Timer 0, Grid none, default quick lenses, WB auto, show_whats_new true, Camera API Camera2, new Photo/Video/Controls prefs at defaults, rotation unchanged (accelerometer_rotation 0 / user_rotation 0), stay-awake `false` (`settings get global stay_on_while_plugged_in` → `0`), app force-stopped; installed APK is the PR #35 debug build (same code as `main` at `83ac1a14`). Media baseline `/sdcard/DCIM/OpenCamera` = 277 files. Wireless ADB connected. Ask the user again before touching the phone.
 
 ## Remaining backlog (priority order)
 
