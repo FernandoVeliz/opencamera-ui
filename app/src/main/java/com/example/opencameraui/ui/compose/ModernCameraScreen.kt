@@ -2193,64 +2193,66 @@ private fun PreviewChoiceCard(
     onChoice: (String, String) -> Unit,
     highlighted: Boolean = false,
 ) {
-    Text(
-        text = choice.title,
-        color = if (highlighted) OcAccent else OcTextPrimary,
-        fontSize = 14.sp,
-        fontWeight = FontWeight.Bold,
-        modifier = Modifier.padding(top = 12.dp, bottom = 6.dp),
-    )
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(OcRaised)
-            .then(
-                if (highlighted) {
-                    Modifier.border(1.5.dp, OcAccent, RoundedCornerShape(14.dp))
-                } else {
-                    Modifier
-                },
-            )
-            .padding(4.dp),
-    ) {
-        for ((index, value) in choice.values.withIndex()) {
-            val entry = choice.entries.getOrNull(index) ?: value
-            val selected = value == choice.selectedValue
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(38.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(if (selected) OcAccent else Color.Transparent)
-                    .clickable(enabled = choice.enabled && !selected, role = Role.RadioButton) {
-                        onChoice(choice.key, value)
-                    }
-                    .semantics {
-                        contentDescription = "${choice.title}: $entry"
-                        this.selected = selected
-                    }
-                    .alpha(if (choice.enabled) 1f else 0.45f)
-                    .testTag("${tagPrefix}_choice_${choice.key}_$value")
-                    .padding(horizontal = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = entry,
-                    color = if (selected) OcOnAccent else OcTextPrimary,
-                    fontSize = 13.sp,
-                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = choice.title,
+            color = if (highlighted) OcAccent else OcTextPrimary,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(top = 12.dp, bottom = 6.dp),
+        )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(OcRaised)
+                .then(
+                    if (highlighted) {
+                        Modifier.border(1.5.dp, OcAccent, RoundedCornerShape(14.dp))
+                    } else {
+                        Modifier
+                    },
                 )
-                if (selected) {
+                .padding(4.dp),
+        ) {
+            for ((index, value) in choice.values.withIndex()) {
+                val entry = choice.entries.getOrNull(index) ?: value
+                val selected = value == choice.selectedValue
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(38.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (selected) OcAccent else Color.Transparent)
+                        .clickable(enabled = choice.enabled && !selected, role = Role.RadioButton) {
+                            onChoice(choice.key, value)
+                        }
+                        .semantics {
+                            contentDescription = "${choice.title}: $entry"
+                            this.selected = selected
+                        }
+                        .alpha(if (choice.enabled) 1f else 0.45f)
+                        .testTag("${tagPrefix}_choice_${choice.key}_$value")
+                        .padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Text(
-                        text = "✓",
-                        color = OcOnAccent,
+                        text = entry,
+                        color = if (selected) OcOnAccent else OcTextPrimary,
                         fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
                     )
+                    if (selected) {
+                        Text(
+                            text = "✓",
+                            color = OcOnAccent,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
                 }
             }
         }

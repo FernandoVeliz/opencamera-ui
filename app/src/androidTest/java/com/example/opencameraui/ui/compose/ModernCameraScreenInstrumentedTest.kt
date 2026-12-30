@@ -2,8 +2,10 @@ package com.example.opencameraui.ui.compose
 
 import android.os.ParcelFileDescriptor
 import android.preference.PreferenceManager
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
@@ -23,6 +25,7 @@ import com.example.opencameraui.ui.CaptureFormatControlView
 import com.example.opencameraui.ui.ShutterPriorityControlView
 import net.sourceforge.opencamera.MainActivity
 import net.sourceforge.opencamera.R
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -326,14 +329,18 @@ class ModernCameraScreenInstrumentedTest {
         // Tapping the search bar shows previous searches; choosing one reruns it.
         composeRule.onNodeWithTag("settings_search").performClick()
         waitNode("settings_search_history_0")
+        Thread.sleep(400) // let the IME settle after focusing the field
         composeRule.onNodeWithContentDescription("shutter sound").assertExists()
-        composeRule.onNodeWithTag("settings_search_history_0").performClick()
+        composeRule.onNodeWithTag("settings_search_history_0")
+            .performSemanticsAction(SemanticsActions.OnClick)
         waitNode("settings_search_result_controls_preference_shutter_sound")
         composeRule.onNodeWithTag("settings_search_clear").performClick()
         waitNoNode("settings_search_result_controls_preference_shutter_sound")
         composeRule.onNodeWithTag("settings_search").performClick()
         waitNode("settings_search_history_clear")
-        composeRule.onNodeWithTag("settings_search_history_clear").performClick()
+        Thread.sleep(400)
+        composeRule.onNodeWithTag("settings_search_history_clear")
+            .performSemanticsAction(SemanticsActions.OnClick)
         waitNoNode("settings_search_history_0")
 
         // A search result jumps to that section on the category page instead of the top.
@@ -356,7 +363,9 @@ class ModernCameraScreenInstrumentedTest {
         waitNode("settings_hub")
         composeRule.onNodeWithTag("settings_search").performClick()
         waitNode("settings_search_history_0")
-        composeRule.onNodeWithTag("settings_search_history_clear").performClick()
+        Thread.sleep(400)
+        composeRule.onNodeWithTag("settings_search_history_clear")
+            .performSemanticsAction(SemanticsActions.OnClick)
         waitNoNode("settings_search_history_0")
 
         // Duplicate setting names show distinct breadcrumbs (Preview vs Main screen More options).
@@ -375,6 +384,18 @@ class ModernCameraScreenInstrumentedTest {
         composeRule.onNodeWithTag("settings_item_photo").performScrollTo().performClick()
         waitNode("settings_photo")
         composeRule.onNodeWithTag("photo_choice_preference_image_format_preference_image_format_jpeg").assertExists()
+        // Choice-card titles must sit above their option cards, not overlap them.
+        composeRule.onNodeWithTag("photo_choice_preference_image_format_preference_image_format_jpeg")
+            .performScrollTo()
+        val imageFormatTitle = composeRule.onNodeWithText("Image format").fetchSemanticsNode().boundsInRoot
+        val imageFormatOption = composeRule.onNodeWithTag(
+            "photo_choice_preference_image_format_preference_image_format_jpeg",
+        ).fetchSemanticsNode().boundsInRoot
+        assertTrue(
+            "Choice title should be above its options: title=$imageFormatTitle option=$imageFormatOption",
+            imageFormatTitle.height > 0f && imageFormatOption.height > 0f &&
+                imageFormatTitle.bottom <= imageFormatOption.top + 1f,
+        )
         composeRule.onNodeWithTag("photo_step_preference_quality_next").performScrollTo().assertExists()
         composeRule.onNodeWithTag("photo_step_preference_quality_value").performScrollTo().performClick()
         waitNode("photo_step_preference_quality_picker")
