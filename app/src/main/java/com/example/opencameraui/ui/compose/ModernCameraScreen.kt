@@ -55,6 +55,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -79,6 +80,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.toArgb
@@ -120,6 +122,18 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 private enum class CameraSheet { NONE, LENSES, FORMAT, MORE }
+
+// Legibility shadow for bare labels/sliders that float directly over the live viewfinder.
+private val CameraTextShadow = Shadow(
+    color = Color(0xB3000000),
+    offset = Offset(0f, 1.5f),
+    blurRadius = 4f,
+)
+
+// Translucent "glass" surface used by controls that sit over the full-bleed viewfinder.
+private val OcGlassSurface = Color(0xBD0D0F14)
+private val OcGlassSurfaceSoft = Color(0x940D0F14)
+private val OcGlassStroke = Color(0x38F4F2EC)
 
 private enum class ComposeSettingsPage {
     PHOTO, VIDEO, CONTROLS, REMOTE_CONTROL,
@@ -407,13 +421,13 @@ fun ModernCameraScreen(bridge: CameraScreenBridge) {
                             FinderReadout(
                                 state = current,
                                 modifier = Modifier
-                                    .align(Alignment.BottomStart)
-                                    .padding(start = 12.dp, bottom = 10.dp),
+                                    .align(Alignment.TopStart)
+                                    .padding(start = 12.dp, top = 88.dp),
                             )
                         }
                     }
                     val deckContent: @Composable (Modifier) -> Unit = { columnModifier ->
-                        Column(modifier = columnModifier.background(OcBg)) {
+                        Column(modifier = columnModifier) {
                             if (current.quickControlsVisible) {
                                 QuickControlsBlock(
                                     controls = current.quickControls,
@@ -484,15 +498,23 @@ fun ModernCameraScreen(bridge: CameraScreenBridge) {
                                 Modifier
                                     .width(300.dp)
                                     .fillMaxHeight()
+                                    .background(OcBg)
                                     .verticalScroll(rememberScrollState())
                                     .navigationBarsPadding()
                                     .padding(bottom = 10.dp),
                             )
                         }
                     } else {
-                        Column(modifier = Modifier.fillMaxSize()) {
-                            finderContent(Modifier.weight(1f).fillMaxWidth())
-                            deckContent(Modifier.fillMaxWidth().navigationBarsPadding())
+                        // The viewfinder runs full height behind a transparent control overlay;
+                        // only the individual controls paint translucent glass surfaces.
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            finderContent(Modifier.matchParentSize())
+                            deckContent(
+                                Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .fillMaxWidth()
+                                    .navigationBarsPadding(),
+                            )
                         }
                     }
                 }
@@ -3268,7 +3290,7 @@ private fun QuickControlsBlock(
 ) {
     val context = LocalContext.current
     val activeCount = controls.count { it.active }
-    Column(modifier = Modifier.fillMaxWidth().background(OcBg)) {
+    Column(modifier = Modifier.fillMaxWidth()) {
         if (!expanded) {
             Row(
                 modifier = Modifier
@@ -3318,8 +3340,8 @@ private fun QuickControlsBlock(
                     modifier = Modifier
                         .height(44.dp)
                         .clip(RoundedCornerShape(9.dp))
-                        .background(OcBg)
-                        .border(1.dp, OcLine, RoundedCornerShape(9.dp))
+                        .background(OcGlassSurfaceSoft)
+                        .border(1.dp, OcGlassStroke, RoundedCornerShape(9.dp))
                         .clickable(role = Role.Button, onClick = onCollapse)
                         .semantics { contentDescription = context.getString(R.string.ocui_quick_controls_hide_strip) }
                         .testTag("quick_controls_collapse")
@@ -3367,7 +3389,7 @@ private fun QuickControlsBlock(
                 }
             }
         }
-        Box(Modifier.fillMaxWidth().height(1.dp).background(OcLine))
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0x17F4F2EC)))
     }
 }
 
@@ -3411,8 +3433,8 @@ private fun QuickControlChip(
         modifier = Modifier
             .height(44.dp)
             .clip(shape)
-            .background(if (active) OcAccentSoft else OcSurface)
-            .border(1.dp, if (active) Color(0x80FFB547) else OcLine, shape),
+            .background(if (active) Color(0x75251A0B) else Color(0xB80D0F14))
+            .border(1.dp, if (active) Color(0x8CFFB547) else Color(0x3DF4F2EC), shape),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(
@@ -3601,8 +3623,8 @@ private fun FormatCyclePill(
             .semantics { this.contentDescription = contentDescription }
             .testTag("format_cycle"),
         shape = RoundedCornerShape(9.dp),
-        color = OcSurface,
-        border = BorderStroke(1.dp, OcLine),
+        color = OcGlassSurface,
+        border = BorderStroke(1.dp, OcGlassStroke),
     ) {
         Box(
             modifier = Modifier.padding(horizontal = 10.dp),
@@ -3800,8 +3822,8 @@ private fun PhotoDeckRow(
             } else {
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = OcSurface,
-                    border = BorderStroke(1.dp, OcLine),
+                    color = OcGlassSurface,
+                    border = BorderStroke(1.dp, OcGlassStroke),
                 ) {
                     Text(
                         text = context.getString(R.string.ocui_camera_front),
@@ -3822,10 +3844,12 @@ private fun PhotoDeckRow(
                 modifier = Modifier
                     .height(44.dp)
                     .clip(RoundedCornerShape(9.dp))
+                    .background(OcGlassSurfaceSoft)
+                    .border(1.dp, Color(0x2EF4F2EC), RoundedCornerShape(9.dp))
                     .clickable(role = Role.Button, onClick = onEditLenses)
                     .semantics { contentDescription = context.getString(R.string.ocui_lens_edit) }
                     .testTag("quick_lens_edit")
-                    .padding(horizontal = 8.dp),
+                    .padding(horizontal = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(
@@ -3884,6 +3908,7 @@ private fun VideoSummary(
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    style = LocalTextStyle.current.copy(shadow = CameraTextShadow),
                     modifier = Modifier.weight(1f, fill = false),
                 )
                 Spacer(Modifier.width(6.dp))
@@ -3923,11 +3948,12 @@ private fun VideoSummary(
                     state.videoStabilizationLabel,
                     state.videoOutputFormatLabel,
                 ),
-                color = OcTextFaint,
+                color = Color(0xFFEAE7DF),
                 fontFamily = OcFontMono,
                 fontSize = 9.5.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                style = LocalTextStyle.current.copy(shadow = CameraTextShadow),
                 modifier = Modifier.weight(1f),
             )
             Spacer(Modifier.width(8.dp))
@@ -3938,10 +3964,11 @@ private fun VideoSummary(
             }
             Text(
                 text = context.getString(R.string.ocui_camera_max_prefix, maxDuration),
-                color = OcTextFaint,
+                color = Color(0xFFEAE7DF),
                 fontFamily = OcFontMono,
                 fontSize = 9.5.sp,
                 maxLines = 1,
+                style = LocalTextStyle.current.copy(shadow = CameraTextShadow),
             )
         }
     }
@@ -4011,8 +4038,8 @@ private fun BottomActionRow(
                 modifier = Modifier
                     .size(52.dp)
                     .clip(galleryShape)
-                    .background(OcSurface)
-                    .border(1.dp, OcLineStrong, galleryShape)
+                    .background(OcGlassSurface)
+                    .border(1.dp, Color(0x42F4F2EC), galleryShape)
                     .clickable(role = Role.Button, onClick = onGallery)
                     .semantics {
                         contentDescription = context.getString(R.string.ocui_modern_gallery_cd)
@@ -4052,8 +4079,8 @@ private fun BottomActionRow(
                     modifier = Modifier
                         .size(52.dp)
                         .clip(CircleShape)
-                        .background(OcSurface)
-                        .border(1.dp, OcLineStrong, CircleShape)
+                        .background(OcGlassSurface)
+                        .border(1.dp, Color(0x42F4F2EC), CircleShape)
                         .clickable(role = Role.Button, onClick = onSwitchCamera)
                         .semantics {
                             contentDescription = context.getString(R.string.ocui_modern_switch_camera_cd)
@@ -4131,8 +4158,8 @@ private fun QuickLensPill(
     val context = LocalContext.current
     Surface(
         shape = RoundedCornerShape(12.dp),
-        color = OcSurface,
-        border = BorderStroke(1.dp, OcLine),
+        color = OcGlassSurface,
+        border = BorderStroke(1.dp, OcGlassStroke),
         modifier = Modifier.testTag("quick_lens_pill"),
     ) {
         Row(
@@ -5145,11 +5172,12 @@ private fun ExposureSlidersPanel(
         ) {
             Text(
                 text = "EXPOSURE",
-                color = OcTextFaint,
+                color = Color(0xEBF4F2EC),
                 fontFamily = OcFontDisplay,
                 fontSize = 10.sp,
                 fontWeight = FontWeight.SemiBold,
                 letterSpacing = 1.1.sp,
+                style = LocalTextStyle.current.copy(shadow = CameraTextShadow),
             )
             Text(
                 text = program,
@@ -5157,6 +5185,7 @@ private fun ExposureSlidersPanel(
                 fontFamily = OcFontMono,
                 fontSize = 9.sp,
                 letterSpacing = 0.8.sp,
+                style = LocalTextStyle.current.copy(shadow = CameraTextShadow),
             )
         }
         Spacer(Modifier.height(2.dp))
@@ -5220,6 +5249,7 @@ private fun ExposureSlidersPanel(
                     lineHeight = 14.sp,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
+                    style = LocalTextStyle.current.copy(shadow = CameraTextShadow),
                 )
             }
         }
@@ -5249,12 +5279,13 @@ private fun ExposureSliderRow(
         ) {
             Text(
                 text = name,
-                color = OcTextSecondary,
+                color = Color(0xFFEAE7DF),
                 fontFamily = OcFontDisplay,
                 fontSize = 10.5.sp,
                 fontWeight = FontWeight.SemiBold,
                 letterSpacing = 0.6.sp,
                 maxLines = 1,
+                style = LocalTextStyle.current.copy(shadow = CameraTextShadow),
                 modifier = Modifier.width(50.dp),
             )
             Text(
@@ -5265,6 +5296,7 @@ private fun ExposureSliderRow(
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                style = LocalTextStyle.current.copy(shadow = CameraTextShadow),
                 modifier = Modifier.weight(1f),
             )
             Spacer(Modifier.width(8.dp))
@@ -5273,8 +5305,8 @@ private fun ExposureSliderRow(
                     .height(44.dp)
                     .widthIn(min = 56.dp)
                     .clip(RoundedCornerShape(8.dp))
-                    .background(if (auto) OcCyan else OcSurface)
-                    .border(1.dp, if (auto) Color.Transparent else OcLineStrong, RoundedCornerShape(8.dp))
+                    .background(if (auto) OcCyan else Color(0xB80D0F14))
+                    .border(1.dp, if (auto) Color.Transparent else Color(0x3DF4F2EC), RoundedCornerShape(8.dp))
                     .clickable(role = Role.Button, onClick = onToggleAuto)
                     .semantics { contentDescription = autoDescription }
                     .testTag(autoTag)
@@ -5323,11 +5355,12 @@ private fun SliderStepLabels(
             milestones.forEach { milestone ->
                 Text(
                     text = milestone.label,
-                    color = OcTextSecondary,
+                    color = Color(0xFFD9D7D1),
                     fontSize = 9.sp,
                     lineHeight = 11.sp,
                     maxLines = 1,
                     softWrap = false,
+                    style = LocalTextStyle.current.copy(shadow = CameraTextShadow),
                 )
             }
         },
