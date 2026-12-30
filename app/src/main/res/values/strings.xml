@@ -168,6 +168,8 @@
     <string name="ocui_settings_search_clear">Clear search</string>
     <string name="ocui_settings_search_results">SEARCH RESULTS (%1$d)</string>
     <string name="ocui_settings_search_no_results">No settings found for \"%1$s\"</string>
+    <string name="ocui_settings_search_recent">RECENT SEARCHES</string>
+    <string name="ocui_settings_search_clear_history">Clear search history</string>
     <string name="ocui_settings_breadcrumb_more_options">Main screen › More options</string>
     <string name="ocui_settings_breadcrumb_photo_mode">Photo mode</string>
     <string name="ocui_settings_remote_control_title">Bluetooth LE remote control</string>

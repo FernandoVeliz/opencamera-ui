@@ -41,9 +41,13 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
@@ -67,6 +71,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -91,6 +96,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
@@ -132,6 +138,7 @@ fun ModernCameraScreen(bridge: CameraScreenBridge) {
         var sheet by remember { mutableStateOf(CameraSheet.NONE) }
         var showSettingsHub by remember { mutableStateOf(false) }
         var settingsPage by remember { mutableStateOf<ComposeSettingsPage?>(null) }
+        var settingsTarget by remember { mutableStateOf<String?>(null) }
         var showPhotoModeHelp by remember { mutableStateOf(false) }
         var galleryImage by remember { mutableStateOf<ImageBitmap?>(null) }
         var lastGalleryRef by remember { mutableStateOf<Bitmap?>(null) }
@@ -161,17 +168,20 @@ fun ModernCameraScreen(bridge: CameraScreenBridge) {
                     if (settingsPage != null) {
                         // Back from a Compose-native category screen returns to the settings hub,
                         // except from the nested remote-control screen which returns to Camera controls.
+                        settingsTarget = null
                         settingsPage = if (settingsPage == ComposeSettingsPage.REMOTE_CONTROL) {
                             ComposeSettingsPage.CONTROLS
                         } else {
                             null
                         }
                     } else {
+                        settingsTarget = null
                         showSettingsHub = false
                     }
                 }
                 showPhotoModeHelp -> showPhotoModeHelp = false
                 else -> {
+                    settingsTarget = null
                     showPhotoModeHelp = false
                     sheet = CameraSheet.NONE
                 }
@@ -198,86 +208,109 @@ fun ModernCameraScreen(bridge: CameraScreenBridge) {
                     PhotoSettingsScreen(
                         state = current,
                         bridge = bridge,
-                        onBack = { settingsPage = null },
+                        targetKey = settingsTarget,
+                        onBack = { settingsTarget = null; settingsPage = null },
                     )
                 } else if (page == ComposeSettingsPage.VIDEO) {
                     VideoSettingsScreen(
                         state = current,
                         bridge = bridge,
-                        onBack = { settingsPage = null },
+                        targetKey = settingsTarget,
+                        onBack = { settingsTarget = null; settingsPage = null },
                     )
                 } else if (page == ComposeSettingsPage.CONTROLS) {
                     ControlsSettingsScreen(
                         state = current,
                         bridge = bridge,
-                        onOpenRemoteControl = { settingsPage = ComposeSettingsPage.REMOTE_CONTROL },
-                        onBack = { settingsPage = null },
+                        targetKey = settingsTarget,
+                        onOpenRemoteControl = { settingsTarget = null; settingsPage = ComposeSettingsPage.REMOTE_CONTROL },
+                        onBack = { settingsTarget = null; settingsPage = null },
                     )
                 } else if (page == ComposeSettingsPage.REMOTE_CONTROL) {
                     RemoteControlSettingsScreen(
                         state = current,
                         bridge = bridge,
-                        onBack = { settingsPage = ComposeSettingsPage.CONTROLS },
+                        targetKey = settingsTarget,
+                        onBack = { settingsTarget = null; settingsPage = ComposeSettingsPage.CONTROLS },
                     )
                 } else if (page == ComposeSettingsPage.PROCESSING) {
                     ProcessingSettingsScreen(
                         choices = current.processingChoices,
+                        targetKey = settingsTarget,
                         onSelect = { key, value -> bridge.setProcessingChoice(key, value) },
-                        onBack = { settingsPage = null },
+                        onBack = { settingsTarget = null; settingsPage = null },
                     )
                 } else if (page == ComposeSettingsPage.GUI) {
                     GuiSettingsScreen(
                         choices = current.guiChoices,
                         toggles = current.guiToggles,
+                        targetKey = settingsTarget,
                         onChoice = { key, value -> bridge.setSettingsChoice(key, value) },
                         onToggle = { key, checked -> bridge.setSettingsToggle(key, checked) },
-                        onBack = { settingsPage = null },
+                        onBack = { settingsTarget = null; settingsPage = null },
                     )
                 } else if (page == ComposeSettingsPage.PREVIEW) {
                     PreviewSettingsScreen(
                         choices = current.previewChoices,
                         toggles = current.previewToggles,
                         ghostImageAlpha = current.ghostImageAlpha,
+                        targetKey = settingsTarget,
                         onChoice = { key, value -> bridge.setPreviewChoice(key, value) },
                         onToggle = { key, checked -> bridge.setPreviewToggle(key, checked) },
                         onStepGhostAlpha = { delta -> bridge.stepGhostImageAlpha(delta) },
                         onSetGhostAlpha = { value -> bridge.setGhostImageAlpha(value) },
-                        onBack = { settingsPage = null },
+                        onBack = { settingsTarget = null; settingsPage = null },
                     )
                 } else if (page == ComposeSettingsPage.LOCATION) {
                     LocationSettingsScreen(
                         toggles = current.locationToggles,
+                        targetKey = settingsTarget,
                         onToggle = { key, checked -> bridge.setLocationToggle(key, checked) },
-                        onBack = { settingsPage = null },
+                        onBack = { settingsTarget = null; settingsPage = null },
                     )
                 } else if (page == ComposeSettingsPage.SETTINGS_MANAGER) {
-                    SettingsManagerScreen(bridge = bridge, onBack = { settingsPage = null })
+                    SettingsManagerScreen(
+                        bridge = bridge,
+                        targetKey = settingsTarget,
+                        onBack = { settingsTarget = null; settingsPage = null },
+                    )
                 } else if (page == ComposeSettingsPage.LICENCES) {
-                    LicencesScreen(bridge = bridge, onBack = { settingsPage = null })
+                    LicencesScreen(
+                        bridge = bridge,
+                        targetKey = settingsTarget,
+                        onBack = { settingsTarget = null; settingsPage = null },
+                    )
                 } else if (page == ComposeSettingsPage.MISC) {
                     MiscSettingsScreen(
                         state = current,
                         bridge = bridge,
-                        onBack = { settingsPage = null },
+                        targetKey = settingsTarget,
+                        onBack = { settingsTarget = null; settingsPage = null },
                     )
                 } else {
                     SettingsHub(
                         state = current,
-                        onOpenCategory = { categoryPage ->
+                        onOpenCategory = { categoryPage, target ->
                             sheet = CameraSheet.NONE
+                            settingsTarget = target
                             settingsPage = categoryPage
                         },
                         onOpenLegacySettings = {
                             sheet = CameraSheet.NONE
+                            settingsTarget = null
                             settingsPage = ComposeSettingsPage.MISC
                         },
-                        onOpenMoreOptions = {
+                        onOpenMoreOptions = { target ->
                             settingsPage = null
                             showSettingsHub = false
                             showPhotoModeHelp = false
+                            settingsTarget = target
                             sheet = CameraSheet.MORE
                         },
+                        onRecordSearch = { term -> bridge.recordSettingsSearch(term) },
+                        onClearSearchHistory = { bridge.clearSettingsSearchHistory() },
                         onDismiss = {
+                            settingsTarget = null
                             settingsPage = null
                             showSettingsHub = false
                         },
@@ -304,11 +337,13 @@ fun ModernCameraScreen(bridge: CameraScreenBridge) {
                     onMore = {
                         if (current.popupOpen) bridge.closePopup()
                         showPhotoModeHelp = false
+                        settingsTarget = null
                         sheet = CameraSheet.MORE
                     },
                     onSettings = {
                         sheet = CameraSheet.NONE
                         if (current.popupOpen) bridge.closePopup()
+                        settingsTarget = null
                         settingsPage = null
                         showSettingsHub = true
                     },
@@ -403,6 +438,7 @@ fun ModernCameraScreen(bridge: CameraScreenBridge) {
                 )
                 CameraSheet.MORE -> MoreSheet(
                     state = current,
+                    targetTag = settingsTarget,
                     onPhotoMode = { prefValue -> bridge.setPhotoMode(prefValue) },
                     onStepResolution = { delta -> bridge.stepResolution(delta) },
                     onSelectResolution = { index -> bridge.selectResolution(index) },
@@ -423,13 +459,15 @@ fun ModernCameraScreen(bridge: CameraScreenBridge) {
                     onToggleAutoStabilise = { bridge.toggleAutoStabilise() },
                     onAllSettings = {
                         showPhotoModeHelp = false
-                        sheet = CameraSheet.NONE
+                        settingsTarget = null
                         settingsPage = null
+                        sheet = CameraSheet.NONE
                         showSettingsHub = true
                     },
                     onShowPhotoModeHelp = { showPhotoModeHelp = true },
                     onDismiss = {
                         showPhotoModeHelp = false
+                        settingsTarget = null
                         sheet = CameraSheet.NONE
                     },
                 )
@@ -499,6 +537,7 @@ private data class SettingsSearchEntry(
     val keywords: String = "",
     val page: ComposeSettingsPage? = null,
     val opensMoreOptions: Boolean = false,
+    val target: String? = null,
 ) {
     fun matches(terms: List<String>): Boolean {
         val haystack = "$title $breadcrumb $keywords".lowercase(Locale.ROOT)
@@ -534,6 +573,7 @@ private fun buildSettingsSearchEntries(
                             breadcrumb = fullPath(),
                             keywords = choice.entries.joinToString(" "),
                             page = page,
+                            target = choice.key,
                         ),
                     )
                 }
@@ -546,6 +586,7 @@ private fun buildSettingsSearchEntries(
                             breadcrumb = fullPath(),
                             keywords = toggle.summary,
                             page = page,
+                            target = toggle.key,
                         ),
                     )
                 }
@@ -558,6 +599,7 @@ private fun buildSettingsSearchEntries(
                             breadcrumb = fullPath(),
                             keywords = "${field.summary} ${field.dialogMessage}",
                             page = page,
+                            target = field.key,
                         ),
                     )
                 }
@@ -570,6 +612,7 @@ private fun buildSettingsSearchEntries(
                             breadcrumb = fullPath(),
                             keywords = stepper.entries.joinToString(" "),
                             page = page,
+                            target = stepper.key,
                         ),
                     )
                 }
@@ -582,6 +625,7 @@ private fun buildSettingsSearchEntries(
                             breadcrumb = fullPath(),
                             keywords = action.summary,
                             page = page,
+                            target = action.key,
                         ),
                     )
                 }
@@ -627,6 +671,7 @@ private fun buildSettingsSearchEntries(
                 breadcrumb = breadcrumb(settingsRoot, processingTitle),
                 keywords = choice.entries.joinToString(" "),
                 page = ComposeSettingsPage.PROCESSING,
+                target = choice.key,
             ),
         )
     }
@@ -640,6 +685,7 @@ private fun buildSettingsSearchEntries(
                 breadcrumb = breadcrumb(settingsRoot, guiTitle, guiLayoutTitle),
                 keywords = choice.entries.joinToString(" "),
                 page = ComposeSettingsPage.GUI,
+                target = choice.key,
             ),
         )
     }
@@ -652,6 +698,7 @@ private fun buildSettingsSearchEntries(
                 breadcrumb = breadcrumb(settingsRoot, guiTitle, guiTogglesTitle),
                 keywords = toggle.summary,
                 page = ComposeSettingsPage.GUI,
+                target = toggle.key,
             ),
         )
     }
@@ -675,6 +722,7 @@ private fun buildSettingsSearchEntries(
                 breadcrumb = crumb,
                 keywords = choice.entries.joinToString(" "),
                 page = ComposeSettingsPage.PREVIEW,
+                target = choice.key,
             ),
         )
         if (choice.key == PreferenceKeys.GhostImagePreferenceKey) {
@@ -685,6 +733,7 @@ private fun buildSettingsSearchEntries(
                     breadcrumb = crumb,
                     keywords = (5..80 step 5).joinToString(" ") { "$it%" },
                     page = ComposeSettingsPage.PREVIEW,
+                    target = PreferenceKeys.GhostImageAlphaPreferenceKey,
                 ),
             )
         }
@@ -697,6 +746,7 @@ private fun buildSettingsSearchEntries(
                 breadcrumb = breadcrumb(settingsRoot, previewTitle, previewIndicatorsSection),
                 keywords = toggle.summary,
                 page = ComposeSettingsPage.PREVIEW,
+                target = toggle.key,
             ),
         )
     }
@@ -709,6 +759,7 @@ private fun buildSettingsSearchEntries(
                 breadcrumb = breadcrumb(settingsRoot, locationTitle),
                 keywords = toggle.summary,
                 page = ComposeSettingsPage.LOCATION,
+                target = toggle.key,
             ),
         )
     }
@@ -721,6 +772,7 @@ private fun buildSettingsSearchEntries(
                 breadcrumb = breadcrumb(settingsRoot, miscTitle),
                 keywords = choice.entries.joinToString(" "),
                 page = ComposeSettingsPage.MISC,
+                target = choice.key,
             ),
         )
     }
@@ -730,6 +782,11 @@ private fun buildSettingsSearchEntries(
         Triple("about", R.string.preference_about, R.string.preference_about_summary),
     )
     for ((id, titleRes, summaryRes) in miscActions) {
+        val target = when (id) {
+            "online_help" -> "preference_online_help"
+            "privacy_policy" -> "preference_privacy_policy"
+            else -> "preference_about"
+        }
         entries.add(
             SettingsSearchEntry(
                 id = "misc_$id",
@@ -737,6 +794,7 @@ private fun buildSettingsSearchEntries(
                 breadcrumb = breadcrumb(settingsRoot, miscTitle),
                 keywords = context.getString(summaryRes),
                 page = ComposeSettingsPage.MISC,
+                target = target,
             ),
         )
     }
@@ -747,6 +805,11 @@ private fun buildSettingsSearchEntries(
         Triple("reset_settings", R.string.preference_reset, R.string.preference_reset_summary),
     )
     for ((id, titleRes, summaryRes) in managerActions) {
+        val target = when (id) {
+            "save_settings" -> "preference_save_settings"
+            "restore_settings" -> "preference_restore_settings"
+            else -> "preference_reset"
+        }
         entries.add(
             SettingsSearchEntry(
                 id = "manager_$id",
@@ -754,6 +817,7 @@ private fun buildSettingsSearchEntries(
                 breadcrumb = breadcrumb(settingsRoot, managerTitle),
                 keywords = context.getString(summaryRes),
                 page = ComposeSettingsPage.SETTINGS_MANAGER,
+                target = target,
             ),
         )
     }
@@ -772,12 +836,19 @@ private fun buildSettingsSearchEntries(
                 breadcrumb = breadcrumb(settingsRoot, licencesTitle),
                 keywords = context.getString(summaryRes),
                 page = ComposeSettingsPage.LICENCES,
+                target = "preference_licence_$id",
             ),
         )
     }
 
     val moreCrumb = context.getString(R.string.ocui_settings_breadcrumb_more_options)
-    fun addMore(id: String, title: String, keywords: String = "", crumb: String = moreCrumb) {
+    fun addMore(
+        id: String,
+        title: String,
+        keywords: String = "",
+        crumb: String = moreCrumb,
+        target: String = id,
+    ) {
         entries.add(
             SettingsSearchEntry(
                 id = "more_$id",
@@ -785,6 +856,7 @@ private fun buildSettingsSearchEntries(
                 breadcrumb = crumb,
                 keywords = keywords,
                 opensMoreOptions = true,
+                target = target,
             ),
         )
     }
@@ -800,11 +872,13 @@ private fun buildSettingsSearchEntries(
             context.getString(R.string.ocui_settings_breadcrumb_photo_mode),
         )
         for (option in state.photoModes) {
+            val shortKey = option.prefValue.removePrefix("preference_photo_mode_")
             addMore(
-                "photo_mode_${option.prefValue.removePrefix("preference_photo_mode_")}",
+                "photo_mode_$shortKey",
                 option.label,
                 "${option.shortLabel} ${option.description}",
                 photoModeCrumb,
+                target = "photo_mode_$shortKey",
             )
         }
     }
@@ -823,7 +897,7 @@ private fun buildSettingsSearchEntries(
     }
     addMore("grid", context.getString(R.string.preference_grid), state.gridEntries.joinToString(" "))
     if (state.supportsAutoStabilise) {
-        addMore("auto_level", context.getString(R.string.preference_auto_stabilise))
+        addMore("auto_level", context.getString(R.string.preference_auto_stabilise), target = "more_auto_level")
     }
 
     return entries
@@ -878,16 +952,62 @@ private fun SettingsSearchResultRow(
  * breadcrumbs so users learn where each setting lives.
  */
 @Composable
+private fun SettingsSearchHistoryRow(
+    term: String,
+    tag: String,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 8.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(OcRaised)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = term }
+            .testTag(tag)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = "↺",
+            color = OcTextSecondary,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.Bold,
+        )
+        Spacer(Modifier.width(10.dp))
+        Text(
+            text = term,
+            color = OcTextPrimary,
+            fontSize = 14.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = "›",
+            color = OcAccent,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.Bold,
+        )
+    }
+}
+
+@Composable
 private fun SettingsHub(
     state: CameraScreenState,
-    onOpenCategory: (ComposeSettingsPage) -> Unit,
+    onOpenCategory: (ComposeSettingsPage, String?) -> Unit,
     onOpenLegacySettings: () -> Unit,
-    onOpenMoreOptions: () -> Unit,
+    onOpenMoreOptions: (String?) -> Unit,
+    onRecordSearch: (String) -> Unit,
+    onClearSearchHistory: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
     var query by remember { mutableStateOf("") }
+    var searchFocused by remember { mutableStateOf(false) }
     Surface(
         modifier = Modifier
             .fillMaxSize()
@@ -936,6 +1056,12 @@ private fun SettingsHub(
                 onValueChange = { query = it },
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = {
+                    onRecordSearch(query)
+                    focusManager.clearFocus()
+                    searchFocused = false
+                }),
                 placeholder = {
                     Text(
                         text = context.getString(R.string.ocui_settings_search_hint),
@@ -951,6 +1077,7 @@ private fun SettingsHub(
                                 .clip(CircleShape)
                                 .clickable(role = Role.Button) {
                                     query = ""
+                                    searchFocused = false
                                     focusManager.clearFocus()
                                 }
                                 .semantics {
@@ -984,9 +1111,41 @@ private fun SettingsHub(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 10.dp)
+                    .onFocusChanged { searchFocused = it.isFocused }
                     .testTag("settings_search"),
             )
             if (query.isBlank()) {
+                if (searchFocused && state.settingsSearchHistory.isNotEmpty()) {
+                    SettingsSectionHeader(context.getString(R.string.ocui_settings_search_recent))
+                    for ((index, term) in state.settingsSearchHistory.withIndex()) {
+                        SettingsSearchHistoryRow(
+                            term = term,
+                            tag = "settings_search_history_$index",
+                            onClick = {
+                                onRecordSearch(term)
+                                query = term
+                                searchFocused = false
+                                focusManager.clearFocus()
+                            },
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 8.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable(role = Role.Button, onClick = onClearSearchHistory)
+                            .testTag("settings_search_history_clear")
+                            .padding(horizontal = 4.dp, vertical = 8.dp),
+                    ) {
+                        Text(
+                            text = context.getString(R.string.ocui_settings_search_clear_history),
+                            color = OcAccent,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
                 Text(
                     text = context.getString(R.string.ocui_settings_subtitle),
                     color = OcTextSecondary,
@@ -1030,11 +1189,13 @@ private fun SettingsHub(
                         entry = entry,
                         onClick = {
                             focusManager.clearFocus()
+                            searchFocused = false
+                            onRecordSearch(query)
                             query = ""
                             if (entry.opensMoreOptions) {
-                                onOpenMoreOptions()
+                                onOpenMoreOptions(entry.target)
                             } else {
-                                entry.page?.let(onOpenCategory)
+                                entry.page?.let { page -> onOpenCategory(page, entry.target) }
                             }
                         },
                     )
@@ -1047,14 +1208,14 @@ private fun SettingsHub(
 @Composable
 private fun SettingsCategoryRow(
     category: SettingsHubCategory,
-    onOpenCategory: (ComposeSettingsPage) -> Unit,
+    onOpenCategory: (ComposeSettingsPage, String?) -> Unit,
 ) {
     val context = LocalContext.current
     SettingsHubRow(
         title = context.getString(category.titleRes),
         summary = context.getString(category.summaryRes),
         tag = category.tag,
-        onClick = { onOpenCategory(category.page) },
+        onClick = { onOpenCategory(category.page, null) },
     )
 }
 
@@ -1128,10 +1289,18 @@ private fun SettingsItemsScreen(
     onSelectStep: (String, Int) -> Unit,
     onAction: (String) -> Unit,
     onBack: () -> Unit,
+    targetKey: String? = null,
 ) {
     val context = LocalContext.current
     var editing by remember { mutableStateOf<SettingsText?>(null) }
     var editValue by remember { mutableStateOf("") }
+    val targetRequester = remember { BringIntoViewRequester() }
+    LaunchedEffect(targetKey) {
+        if (targetKey != null) {
+            delay(150)
+            targetRequester.bringIntoView()
+        }
+    }
     Surface(
         modifier = Modifier
             .fillMaxSize()
@@ -1147,40 +1316,59 @@ private fun SettingsItemsScreen(
         ) {
             SettingsScreenHeader(title = title, subtitle = subtitle, onBack = onBack)
             for (item in items) {
-                when (item) {
-                    is SettingsItem.Section -> SettingsSectionHeader(item.title)
-                    is SettingsItem.Choice -> PreviewChoiceCard(
-                        choice = item.choice,
-                        tagPrefix = tagPrefix,
-                        onChoice = onChoice,
-                    )
-                    is SettingsItem.Toggle -> SettingsToggleRow(
-                        toggle = item.toggle,
-                        tagPrefix = tagPrefix,
-                        onToggle = onToggle,
-                    )
-                    is SettingsItem.Text -> SettingsActionRow(
-                        title = item.field.title,
-                        summary = item.field.summary,
-                        tag = "${tagPrefix}_text_${item.field.key}",
-                        onClick = {
-                            editValue = item.field.value
-                            editing = item.field
+                if (item is SettingsItem.Section) {
+                    SettingsSectionHeader(item.title)
+                } else {
+                    val key = settingsItemKey(item)
+                    val highlighted = targetKey != null && key == targetKey
+                    Box(
+                        modifier = if (highlighted) {
+                            Modifier.bringIntoViewRequester(targetRequester)
+                        } else {
+                            Modifier
                         },
-                    )
-                    is SettingsItem.Stepper -> SettingsStepperRow(
-                        stepper = item.stepper,
-                        tagPrefix = tagPrefix,
-                        onStep = onStep,
-                        onSelectStep = onSelectStep,
-                    )
-                    is SettingsItem.Action -> SettingsActionRow(
-                        title = item.action.title,
-                        summary = item.action.summary,
-                        tag = "${tagPrefix}_action_${item.action.key}",
-                        onClick = { onAction(item.action.key) },
-                        enabled = item.action.enabled,
-                    )
+                    ) {
+                        when (item) {
+                            is SettingsItem.Section -> Unit
+                            is SettingsItem.Choice -> PreviewChoiceCard(
+                                choice = item.choice,
+                                tagPrefix = tagPrefix,
+                                onChoice = onChoice,
+                                highlighted = highlighted,
+                            )
+                            is SettingsItem.Toggle -> SettingsToggleRow(
+                                toggle = item.toggle,
+                                tagPrefix = tagPrefix,
+                                onToggle = onToggle,
+                                highlighted = highlighted,
+                            )
+                            is SettingsItem.Text -> SettingsActionRow(
+                                title = item.field.title,
+                                summary = item.field.summary,
+                                tag = "${tagPrefix}_text_${item.field.key}",
+                                onClick = {
+                                    editValue = item.field.value
+                                    editing = item.field
+                                },
+                                highlighted = highlighted,
+                            )
+                            is SettingsItem.Stepper -> SettingsStepperRow(
+                                stepper = item.stepper,
+                                tagPrefix = tagPrefix,
+                                onStep = onStep,
+                                onSelectStep = onSelectStep,
+                                highlighted = highlighted,
+                            )
+                            is SettingsItem.Action -> SettingsActionRow(
+                                title = item.action.title,
+                                summary = item.action.summary,
+                                tag = "${tagPrefix}_action_${item.action.key}",
+                                onClick = { onAction(item.action.key) },
+                                enabled = item.action.enabled,
+                                highlighted = highlighted,
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -1230,6 +1418,15 @@ private fun SettingsItemsScreen(
             },
         )
     }
+}
+
+private fun settingsItemKey(item: SettingsItem): String? = when (item) {
+    is SettingsItem.Section -> null
+    is SettingsItem.Choice -> item.choice.key
+    is SettingsItem.Toggle -> item.toggle.key
+    is SettingsItem.Text -> item.field.key
+    is SettingsItem.Stepper -> item.stepper.key
+    is SettingsItem.Action -> item.action.key
 }
 
 private data class StepperPickerRequest(
@@ -1316,6 +1513,7 @@ private fun SettingsStepperRow(
     tagPrefix: String,
     onStep: (String, Int) -> Unit,
     onSelectStep: (String, Int) -> Unit,
+    highlighted: Boolean = false,
 ) {
     var index = stepper.values.indexOf(stepper.selectedValue)
     if (index < 0) index = 0
@@ -1342,6 +1540,7 @@ private fun SettingsStepperRow(
             } else {
                 null
             },
+            highlighted = highlighted,
             tag = "${tagPrefix}_step_${stepper.key}",
         )
     }
@@ -1364,6 +1563,7 @@ private fun SettingsStepperRow(
 private fun PhotoSettingsScreen(
     state: CameraScreenState,
     bridge: CameraScreenBridge,
+    targetKey: String?,
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -1389,6 +1589,7 @@ private fun PhotoSettingsScreen(
         onSelectStep = { key, index -> bridge.setPhotoStepperIndex(key, index) },
         onAction = {},
         onBack = onBack,
+        targetKey = targetKey,
     )
     if (showRawInfo) {
         AlertDialog(
@@ -1423,6 +1624,7 @@ private fun PhotoSettingsScreen(
 private fun VideoSettingsScreen(
     state: CameraScreenState,
     bridge: CameraScreenBridge,
+    targetKey: String?,
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -1439,6 +1641,7 @@ private fun VideoSettingsScreen(
         onSelectStep = { key, index -> bridge.setVideoStepperIndex(key, index) },
         onAction = {},
         onBack = onBack,
+        targetKey = targetKey,
     )
 }
 
@@ -1447,6 +1650,7 @@ private fun VideoSettingsScreen(
 private fun ControlsSettingsScreen(
     state: CameraScreenState,
     bridge: CameraScreenBridge,
+    targetKey: String?,
     onOpenRemoteControl: () -> Unit,
     onBack: () -> Unit,
 ) {
@@ -1471,6 +1675,7 @@ private fun ControlsSettingsScreen(
             }
         },
         onBack = onBack,
+        targetKey = targetKey,
     )
     if (showCalibrate) {
         AlertDialog(
@@ -1509,6 +1714,7 @@ private fun ControlsSettingsScreen(
 private fun RemoteControlSettingsScreen(
     state: CameraScreenState,
     bridge: CameraScreenBridge,
+    targetKey: String?,
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -1525,6 +1731,7 @@ private fun RemoteControlSettingsScreen(
         onSelectStep = { _, _ -> },
         onAction = { key -> bridge.onRemoteAction(key) },
         onBack = onBack,
+        targetKey = targetKey,
     )
 }
 
@@ -1536,10 +1743,18 @@ private fun RemoteControlSettingsScreen(
 @Composable
 private fun ProcessingSettingsScreen(
     choices: List<ProcessingChoice>,
+    targetKey: String?,
     onSelect: (String, String) -> Unit,
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
+    val targetRequester = remember { BringIntoViewRequester() }
+    LaunchedEffect(targetKey) {
+        if (targetKey != null) {
+            delay(150)
+            targetRequester.bringIntoView()
+        }
+    }
     Surface(
         modifier = Modifier
             .fillMaxSize()
@@ -1600,56 +1815,72 @@ private fun ProcessingSettingsScreen(
                 )
             }
             for (choice in choices) {
-                Text(
-                    text = choice.title,
-                    color = OcTextPrimary,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(top = 18.dp, bottom = 6.dp),
-                )
+                val highlighted = targetKey == choice.key
                 Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(OcRaised)
-                        .padding(4.dp),
+                    modifier = if (highlighted) {
+                        Modifier.bringIntoViewRequester(targetRequester)
+                    } else {
+                        Modifier
+                    },
                 ) {
-                    for ((index, value) in choice.values.withIndex()) {
-                        val entry = choice.entries.getOrNull(index) ?: value
-                        val selected = value == choice.selectedValue
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(38.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(if (selected) OcAccent else Color.Transparent)
-                                .clickable(enabled = !selected, role = Role.RadioButton) {
-                                    onSelect(choice.key, value)
-                                }
-                                .semantics {
-                                    contentDescription = "${choice.title}: $entry"
-                                    this.selected = selected
-                                }
-                                .testTag("processing_${choice.key}_$value")
-                                .padding(horizontal = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = entry,
-                                color = if (selected) OcOnAccent else OcTextPrimary,
-                                fontSize = 13.sp,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f),
+                    Text(
+                        text = choice.title,
+                        color = if (highlighted) OcAccent else OcTextPrimary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(top = 18.dp, bottom = 6.dp),
+                    )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(OcRaised)
+                            .then(
+                                if (highlighted) {
+                                    Modifier.border(1.5.dp, OcAccent, RoundedCornerShape(14.dp))
+                                } else {
+                                    Modifier
+                                },
                             )
-                            if (selected) {
+                            .padding(4.dp),
+                    ) {
+                        for ((index, value) in choice.values.withIndex()) {
+                            val entry = choice.entries.getOrNull(index) ?: value
+                            val selected = value == choice.selectedValue
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(38.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (selected) OcAccent else Color.Transparent)
+                                    .clickable(enabled = !selected, role = Role.RadioButton) {
+                                        onSelect(choice.key, value)
+                                    }
+                                    .semantics {
+                                        contentDescription = "${choice.title}: $entry"
+                                        this.selected = selected
+                                    }
+                                    .testTag("processing_${choice.key}_$value")
+                                    .padding(horizontal = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
                                 Text(
-                                    text = "✓",
-                                    color = OcOnAccent,
+                                    text = entry,
+                                    color = if (selected) OcOnAccent else OcTextPrimary,
                                     fontSize = 13.sp,
-                                    fontWeight = FontWeight.Bold,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
                                 )
+                                if (selected) {
+                                    Text(
+                                        text = "✓",
+                                        color = OcOnAccent,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                }
                             }
                         }
                     }
@@ -1668,11 +1899,19 @@ private fun ProcessingSettingsScreen(
 private fun GuiSettingsScreen(
     choices: List<SettingsChoice>,
     toggles: List<SettingsToggle>,
+    targetKey: String?,
     onChoice: (String, String) -> Unit,
     onToggle: (String, Boolean) -> Unit,
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
+    val targetRequester = remember { BringIntoViewRequester() }
+    LaunchedEffect(targetKey) {
+        if (targetKey != null) {
+            delay(150)
+            targetRequester.bringIntoView()
+        }
+    }
     Surface(
         modifier = Modifier
             .fillMaxSize()
@@ -1732,116 +1971,38 @@ private fun GuiSettingsScreen(
             )
             SettingsSectionHeader(context.getString(R.string.ocui_settings_gui_layout))
             for (choice in choices) {
-                Text(
-                    text = choice.title,
-                    color = OcTextPrimary,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(top = 12.dp, bottom = 6.dp),
-                )
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(OcRaised)
-                        .padding(4.dp),
+                val highlighted = targetKey == choice.key
+                Box(
+                    modifier = if (highlighted) {
+                        Modifier.bringIntoViewRequester(targetRequester)
+                    } else {
+                        Modifier
+                    },
                 ) {
-                    for ((index, value) in choice.values.withIndex()) {
-                        val entry = choice.entries.getOrNull(index) ?: value
-                        val selected = value == choice.selectedValue
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(38.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(if (selected) OcAccent else Color.Transparent)
-                                .clickable(enabled = !selected, role = Role.RadioButton) {
-                                    onChoice(choice.key, value)
-                                }
-                                .semantics {
-                                    contentDescription = "${choice.title}: $entry"
-                                    this.selected = selected
-                                }
-                                .testTag("gui_choice_${choice.key}_$value")
-                                .padding(horizontal = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = entry,
-                                color = if (selected) OcOnAccent else OcTextPrimary,
-                                fontSize = 13.sp,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f),
-                            )
-                            if (selected) {
-                                Text(
-                                    text = "✓",
-                                    color = OcOnAccent,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Bold,
-                                )
-                            }
-                        }
-                    }
+                    PreviewChoiceCard(
+                        choice = choice,
+                        tagPrefix = "gui",
+                        onChoice = onChoice,
+                        highlighted = highlighted,
+                    )
                 }
             }
             SettingsSectionHeader(context.getString(R.string.ocui_settings_gui_toggles))
             for (toggle in toggles) {
-                val checked = toggle.checked
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 8.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(OcRaised)
-                        .clickable(role = Role.Checkbox) { onToggle(toggle.key, !checked) }
-                        .semantics {
-                            contentDescription = "${toggle.title}. ${toggle.summary}"
-                            this.selected = checked
-                        }
-                        .testTag("gui_toggle_${toggle.key}")
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                val highlighted = targetKey == toggle.key
+                Box(
+                    modifier = if (highlighted) {
+                        Modifier.bringIntoViewRequester(targetRequester)
+                    } else {
+                        Modifier
+                    },
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = toggle.title,
-                            color = OcTextPrimary,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Medium,
-                        )
-                        Text(
-                            text = toggle.summary,
-                            color = OcTextSecondary,
-                            fontSize = 11.sp,
-                            lineHeight = 15.sp,
-                            modifier = Modifier.padding(top = 2.dp),
-                        )
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    Box(
-                        modifier = Modifier
-                            .size(20.dp)
-                            .clip(RoundedCornerShape(5.dp))
-                            .background(if (checked) OcAccent else Color.Transparent)
-                            .border(
-                                width = 1.5.dp,
-                                color = if (checked) OcAccent else OcTextSecondary,
-                                shape = RoundedCornerShape(5.dp),
-                            ),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        if (checked) {
-                            Text(
-                                text = "✓",
-                                color = OcOnAccent,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold,
-                            )
-                        }
-                    }
+                    SettingsToggleRow(
+                        toggle = toggle,
+                        tagPrefix = "gui",
+                        onToggle = onToggle,
+                        highlighted = highlighted,
+                    )
                 }
             }
         }
@@ -1858,6 +2019,7 @@ private fun PreviewSettingsScreen(
     choices: List<SettingsChoice>,
     toggles: List<SettingsToggle>,
     ghostImageAlpha: Int,
+    targetKey: String?,
     onChoice: (String, String) -> Unit,
     onToggle: (String, Boolean) -> Unit,
     onStepGhostAlpha: (Int) -> Unit,
@@ -1866,6 +2028,13 @@ private fun PreviewSettingsScreen(
 ) {
     val context = LocalContext.current
     var showAlphaPicker by remember { mutableStateOf(false) }
+    val targetRequester = remember { BringIntoViewRequester() }
+    LaunchedEffect(targetKey) {
+        if (targetKey != null) {
+            delay(150)
+            targetRequester.bringIntoView()
+        }
+    }
     val alphaEntries = remember { (5..80 step 5).map { "$it%" } }
     val alphaIndex = ((ghostImageAlpha - 5) / 5).coerceIn(0, alphaEntries.lastIndex)
     val layoutKeys = setOf(
@@ -1926,28 +2095,80 @@ private fun PreviewSettingsScreen(
             )
             SettingsSectionHeader(context.getString(R.string.ocui_settings_preview_section_layout))
             for (choice in choices.filter { it.key in layoutKeys }) {
-                PreviewChoiceCard(choice = choice, tagPrefix = "preview", onChoice = onChoice)
+                val highlighted = targetKey == choice.key
+                Box(
+                    modifier = if (highlighted) {
+                        Modifier.bringIntoViewRequester(targetRequester)
+                    } else {
+                        Modifier
+                    },
+                ) {
+                    PreviewChoiceCard(
+                        choice = choice,
+                        tagPrefix = "preview",
+                        onChoice = onChoice,
+                        highlighted = highlighted,
+                    )
+                }
                 if (choice.key == PreferenceKeys.GhostImagePreferenceKey) {
                     Spacer(Modifier.height(8.dp))
-                    MoreStepperRow(
-                        label = context.getString(R.string.preference_ghost_image_alpha),
-                        value = "$ghostImageAlpha%",
-                        canPrev = ghostImageAlpha > 5,
-                        canNext = ghostImageAlpha < 80,
-                        onPrev = { onStepGhostAlpha(-1) },
-                        onNext = { onStepGhostAlpha(1) },
-                        onValueClick = { showAlphaPicker = true },
-                        tag = "preview_ghost_alpha",
-                    )
+                    val alphaHighlighted = targetKey == PreferenceKeys.GhostImageAlphaPreferenceKey
+                    Box(
+                        modifier = if (alphaHighlighted) {
+                            Modifier.bringIntoViewRequester(targetRequester)
+                        } else {
+                            Modifier
+                        },
+                    ) {
+                        MoreStepperRow(
+                            label = context.getString(R.string.preference_ghost_image_alpha),
+                            value = "$ghostImageAlpha%",
+                            canPrev = ghostImageAlpha > 5,
+                            canNext = ghostImageAlpha < 80,
+                            onPrev = { onStepGhostAlpha(-1) },
+                            onNext = { onStepGhostAlpha(1) },
+                            onValueClick = { showAlphaPicker = true },
+                            tag = "preview_ghost_alpha",
+                            highlighted = alphaHighlighted,
+                        )
+                    }
                 }
             }
             SettingsSectionHeader(context.getString(R.string.ocui_settings_preview_section_overlays))
             for (choice in choices.filter { it.key !in layoutKeys }) {
-                PreviewChoiceCard(choice = choice, tagPrefix = "preview", onChoice = onChoice)
+                val highlighted = targetKey == choice.key
+                Box(
+                    modifier = if (highlighted) {
+                        Modifier.bringIntoViewRequester(targetRequester)
+                    } else {
+                        Modifier
+                    },
+                ) {
+                    PreviewChoiceCard(
+                        choice = choice,
+                        tagPrefix = "preview",
+                        onChoice = onChoice,
+                        highlighted = highlighted,
+                    )
+                }
             }
             SettingsSectionHeader(context.getString(R.string.ocui_settings_preview_section_indicators))
             for (toggle in toggles) {
-                SettingsToggleRow(toggle = toggle, tagPrefix = "preview", onToggle = onToggle)
+                val highlighted = targetKey == toggle.key
+                Box(
+                    modifier = if (highlighted) {
+                        Modifier.bringIntoViewRequester(targetRequester)
+                    } else {
+                        Modifier
+                    },
+                ) {
+                    SettingsToggleRow(
+                        toggle = toggle,
+                        tagPrefix = "preview",
+                        onToggle = onToggle,
+                        highlighted = highlighted,
+                    )
+                }
             }
         }
     }
@@ -1970,10 +2191,11 @@ private fun PreviewChoiceCard(
     choice: SettingsChoice,
     tagPrefix: String,
     onChoice: (String, String) -> Unit,
+    highlighted: Boolean = false,
 ) {
     Text(
         text = choice.title,
-        color = OcTextPrimary,
+        color = if (highlighted) OcAccent else OcTextPrimary,
         fontSize = 14.sp,
         fontWeight = FontWeight.Bold,
         modifier = Modifier.padding(top = 12.dp, bottom = 6.dp),
@@ -1983,6 +2205,13 @@ private fun PreviewChoiceCard(
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
             .background(OcRaised)
+            .then(
+                if (highlighted) {
+                    Modifier.border(1.5.dp, OcAccent, RoundedCornerShape(14.dp))
+                } else {
+                    Modifier
+                },
+            )
             .padding(4.dp),
     ) {
         for ((index, value) in choice.values.withIndex()) {
@@ -2033,6 +2262,7 @@ private fun SettingsToggleRow(
     toggle: SettingsToggle,
     tagPrefix: String,
     onToggle: (String, Boolean) -> Unit,
+    highlighted: Boolean = false,
 ) {
     val checked = toggle.checked
     Row(
@@ -2041,6 +2271,13 @@ private fun SettingsToggleRow(
             .padding(top = 8.dp)
             .clip(RoundedCornerShape(14.dp))
             .background(OcRaised)
+            .then(
+                if (highlighted) {
+                    Modifier.border(1.5.dp, OcAccent, RoundedCornerShape(14.dp))
+                } else {
+                    Modifier
+                },
+            )
             .clickable(enabled = toggle.enabled, role = Role.Checkbox) { onToggle(toggle.key, !checked) }
             .semantics {
                 contentDescription = "${toggle.title}. ${toggle.summary}"
@@ -2054,7 +2291,7 @@ private fun SettingsToggleRow(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = toggle.title,
-                color = OcTextPrimary,
+                color = if (highlighted) OcAccent else OcTextPrimary,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Medium,
             )
@@ -2095,10 +2332,18 @@ private fun SettingsToggleRow(
 @Composable
 private fun LocationSettingsScreen(
     toggles: List<SettingsToggle>,
+    targetKey: String?,
     onToggle: (String, Boolean) -> Unit,
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
+    val targetRequester = remember { BringIntoViewRequester() }
+    LaunchedEffect(targetKey) {
+        if (targetKey != null) {
+            delay(150)
+            targetRequester.bringIntoView()
+        }
+    }
     Surface(
         modifier = Modifier
             .fillMaxSize()
@@ -2150,7 +2395,21 @@ private fun LocationSettingsScreen(
                 modifier = Modifier.padding(top = 10.dp),
             )
             for (toggle in toggles) {
-                SettingsToggleRow(toggle = toggle, tagPrefix = "location", onToggle = onToggle)
+                val highlighted = targetKey == toggle.key
+                Box(
+                    modifier = if (highlighted) {
+                        Modifier.bringIntoViewRequester(targetRequester)
+                    } else {
+                        Modifier
+                    },
+                ) {
+                    SettingsToggleRow(
+                        toggle = toggle,
+                        tagPrefix = "location",
+                        onToggle = onToggle,
+                        highlighted = highlighted,
+                    )
+                }
             }
         }
     }
@@ -2163,6 +2422,7 @@ private fun SettingsActionRow(
     tag: String,
     onClick: () -> Unit,
     enabled: Boolean = true,
+    highlighted: Boolean = false,
 ) {
     Row(
         modifier = Modifier
@@ -2170,6 +2430,13 @@ private fun SettingsActionRow(
             .padding(top = 8.dp)
             .clip(RoundedCornerShape(14.dp))
             .background(OcRaised)
+            .then(
+                if (highlighted) {
+                    Modifier.border(1.5.dp, OcAccent, RoundedCornerShape(14.dp))
+                } else {
+                    Modifier
+                },
+            )
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .testTag(tag)
             .alpha(if (enabled) 1f else 0.45f)
@@ -2179,7 +2446,7 @@ private fun SettingsActionRow(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                color = OcTextPrimary,
+                color = if (highlighted) OcAccent else OcTextPrimary,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Medium,
             )
@@ -2254,6 +2521,7 @@ private fun SettingsScreenHeader(
 @Composable
 private fun SettingsManagerScreen(
     bridge: CameraScreenBridge,
+    targetKey: String?,
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -2261,6 +2529,13 @@ private fun SettingsManagerScreen(
     var showRestore by remember { mutableStateOf(false) }
     var showReset by remember { mutableStateOf(false) }
     var filename by remember { mutableStateOf("") }
+    val targetRequester = remember { BringIntoViewRequester() }
+    LaunchedEffect(targetKey) {
+        if (targetKey != null) {
+            delay(150)
+            targetRequester.bringIntoView()
+        }
+    }
     Surface(
         modifier = Modifier
             .fillMaxSize()
@@ -2279,27 +2554,45 @@ private fun SettingsManagerScreen(
                 subtitle = context.getString(R.string.ocui_settings_manager_summary),
                 onBack = onBack,
             )
-            SettingsActionRow(
-                title = context.getString(R.string.preference_save_settings),
-                summary = context.getString(R.string.preference_save_settings_summary),
-                tag = "settings_manager_action_preference_save_settings",
-                onClick = {
-                    filename = bridge.defaultSettingsFilename()
-                    showSave = true
-                },
-            )
-            SettingsActionRow(
-                title = context.getString(R.string.preference_restore_settings),
-                summary = context.getString(R.string.preference_restore_settings_summary),
-                tag = "settings_manager_action_preference_restore_settings",
-                onClick = { showRestore = true },
-            )
-            SettingsActionRow(
-                title = context.getString(R.string.preference_reset),
-                summary = context.getString(R.string.preference_reset_summary),
-                tag = "settings_manager_action_preference_reset",
-                onClick = { showReset = true },
-            )
+            val saveHighlighted = targetKey == "preference_save_settings"
+            Box(
+                modifier = if (saveHighlighted) Modifier.bringIntoViewRequester(targetRequester) else Modifier,
+            ) {
+                SettingsActionRow(
+                    title = context.getString(R.string.preference_save_settings),
+                    summary = context.getString(R.string.preference_save_settings_summary),
+                    tag = "settings_manager_action_preference_save_settings",
+                    onClick = {
+                        filename = bridge.defaultSettingsFilename()
+                        showSave = true
+                    },
+                    highlighted = saveHighlighted,
+                )
+            }
+            val restoreHighlighted = targetKey == "preference_restore_settings"
+            Box(
+                modifier = if (restoreHighlighted) Modifier.bringIntoViewRequester(targetRequester) else Modifier,
+            ) {
+                SettingsActionRow(
+                    title = context.getString(R.string.preference_restore_settings),
+                    summary = context.getString(R.string.preference_restore_settings_summary),
+                    tag = "settings_manager_action_preference_restore_settings",
+                    onClick = { showRestore = true },
+                    highlighted = restoreHighlighted,
+                )
+            }
+            val resetHighlighted = targetKey == "preference_reset"
+            Box(
+                modifier = if (resetHighlighted) Modifier.bringIntoViewRequester(targetRequester) else Modifier,
+            ) {
+                SettingsActionRow(
+                    title = context.getString(R.string.preference_reset),
+                    summary = context.getString(R.string.preference_reset_summary),
+                    tag = "settings_manager_action_preference_reset",
+                    onClick = { showReset = true },
+                    highlighted = resetHighlighted,
+                )
+            }
         }
     }
     if (showSave) {
@@ -2379,11 +2672,19 @@ private fun SettingsManagerScreen(
 @Composable
 private fun LicencesScreen(
     bridge: CameraScreenBridge,
+    targetKey: String?,
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
     var dialogTitle by remember { mutableStateOf<String?>(null) }
     var dialogText by remember { mutableStateOf("") }
+    val targetRequester = remember { BringIntoViewRequester() }
+    LaunchedEffect(targetKey) {
+        if (targetKey != null) {
+            delay(150)
+            targetRequester.bringIntoView()
+        }
+    }
     Surface(
         modifier = Modifier
             .fillMaxSize()
@@ -2409,28 +2710,40 @@ private fun LicencesScreen(
             )
             for ((meta, asset) in assetLicences) {
                 val (key, titleRes, summaryRes) = meta
+                val highlighted = targetKey == key
+                Box(
+                    modifier = if (highlighted) Modifier.bringIntoViewRequester(targetRequester) else Modifier,
+                ) {
+                    SettingsActionRow(
+                        title = context.getString(titleRes),
+                        summary = context.getString(summaryRes),
+                        tag = "licences_row_$key",
+                        onClick = {
+                            val title = context.getString(titleRes)
+                            try {
+                                dialogText = context.assets.open(asset).bufferedReader().use { it.readText() }
+                                dialogTitle = title
+                            } catch (e: Exception) {
+                                dialogText = context.getString(R.string.open_files_saf_exception_generic)
+                                dialogTitle = title
+                            }
+                        },
+                        highlighted = highlighted,
+                    )
+                }
+            }
+            val onlineHighlighted = targetKey == "preference_licence_online"
+            Box(
+                modifier = if (onlineHighlighted) Modifier.bringIntoViewRequester(targetRequester) else Modifier,
+            ) {
                 SettingsActionRow(
-                    title = context.getString(titleRes),
-                    summary = context.getString(summaryRes),
-                    tag = "licences_row_$key",
-                    onClick = {
-                        val title = context.getString(titleRes)
-                        try {
-                            dialogText = context.assets.open(asset).bufferedReader().use { it.readText() }
-                            dialogTitle = title
-                        } catch (e: Exception) {
-                            dialogText = context.getString(R.string.open_files_saf_exception_generic)
-                            dialogTitle = title
-                        }
-                    },
+                    title = context.getString(R.string.preference_licence_online),
+                    summary = context.getString(R.string.preference_licence_online_text),
+                    tag = "licences_row_preference_licence_online",
+                    onClick = { bridge.openOnlineLicences() },
+                    highlighted = onlineHighlighted,
                 )
             }
-            SettingsActionRow(
-                title = context.getString(R.string.preference_licence_online),
-                summary = context.getString(R.string.preference_licence_online_text),
-                tag = "licences_row_preference_licence_online",
-                onClick = { bridge.openOnlineLicences() },
-            )
         }
     }
     val title = dialogTitle
@@ -2466,11 +2779,19 @@ private fun LicencesScreen(
 private fun MiscSettingsScreen(
     state: CameraScreenState,
     bridge: CameraScreenBridge,
+    targetKey: String?,
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
     var showPrivacy by remember { mutableStateOf(false) }
     var showAbout by remember { mutableStateOf(false) }
+    val targetRequester = remember { BringIntoViewRequester() }
+    LaunchedEffect(targetKey) {
+        if (targetKey != null) {
+            delay(150)
+            targetRequester.bringIntoView()
+        }
+    }
     Surface(
         modifier = Modifier
             .fillMaxSize()
@@ -2490,30 +2811,54 @@ private fun MiscSettingsScreen(
                 onBack = onBack,
             )
             state.cameraApiChoice?.let { choice ->
-                PreviewChoiceCard(
-                    choice = choice,
-                    tagPrefix = "misc",
-                    onChoice = { _, value -> bridge.setCameraApi(value) },
+                val highlighted = targetKey == choice.key
+                Box(
+                    modifier = if (highlighted) Modifier.bringIntoViewRequester(targetRequester) else Modifier,
+                ) {
+                    PreviewChoiceCard(
+                        choice = choice,
+                        tagPrefix = "misc",
+                        onChoice = { _, value -> bridge.setCameraApi(value) },
+                        highlighted = highlighted,
+                    )
+                }
+            }
+            val onlineHelpHighlighted = targetKey == "preference_online_help"
+            Box(
+                modifier = if (onlineHelpHighlighted) Modifier.bringIntoViewRequester(targetRequester) else Modifier,
+            ) {
+                SettingsActionRow(
+                    title = context.getString(R.string.preference_online_help),
+                    summary = context.getString(R.string.preference_online_help_summary),
+                    tag = "misc_action_preference_online_help",
+                    onClick = { bridge.openOnlineHelp() },
+                    highlighted = onlineHelpHighlighted,
                 )
             }
-            SettingsActionRow(
-                title = context.getString(R.string.preference_online_help),
-                summary = context.getString(R.string.preference_online_help_summary),
-                tag = "misc_action_preference_online_help",
-                onClick = { bridge.openOnlineHelp() },
-            )
-            SettingsActionRow(
-                title = context.getString(R.string.preference_privacy_policy),
-                summary = context.getString(R.string.preference_privacy_policy_summary),
-                tag = "misc_action_preference_privacy_policy",
-                onClick = { showPrivacy = true },
-            )
-            SettingsActionRow(
-                title = context.getString(R.string.preference_about),
-                summary = context.getString(R.string.preference_about_summary),
-                tag = "misc_action_preference_about",
-                onClick = { showAbout = true },
-            )
+            val privacyHighlighted = targetKey == "preference_privacy_policy"
+            Box(
+                modifier = if (privacyHighlighted) Modifier.bringIntoViewRequester(targetRequester) else Modifier,
+            ) {
+                SettingsActionRow(
+                    title = context.getString(R.string.preference_privacy_policy),
+                    summary = context.getString(R.string.preference_privacy_policy_summary),
+                    tag = "misc_action_preference_privacy_policy",
+                    onClick = { showPrivacy = true },
+                    highlighted = privacyHighlighted,
+                )
+            }
+            val aboutHighlighted = targetKey == "preference_about"
+            Box(
+                modifier = if (aboutHighlighted) Modifier.bringIntoViewRequester(targetRequester) else Modifier,
+            ) {
+                SettingsActionRow(
+                    title = context.getString(R.string.preference_about),
+                    summary = context.getString(R.string.preference_about_summary),
+                    tag = "misc_action_preference_about",
+                    onClick = { showAbout = true },
+                    highlighted = aboutHighlighted,
+                )
+            }
         }
     }
     if (showPrivacy) {
@@ -3231,6 +3576,7 @@ private fun FormatSheet(
 @Composable
 private fun MoreSheet(
     state: CameraScreenState,
+    targetTag: String?,
     onPhotoMode: (String) -> Unit,
     onStepResolution: (Int) -> Unit,
     onSelectResolution: (Int) -> Unit,
@@ -3254,6 +3600,15 @@ private fun MoreSheet(
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
+    val targetRequester = remember { BringIntoViewRequester() }
+    LaunchedEffect(targetTag) {
+        if (targetTag != null) {
+            delay(180)
+            targetRequester.bringIntoView()
+        }
+    }
+    fun targetModifier(tag: String): Modifier =
+        if (targetTag == tag) Modifier.bringIntoViewRequester(targetRequester) else Modifier
     var picker by remember { mutableStateOf<StepperPickerRequest?>(null) }
     fun openPicker(
         tag: String,
@@ -3342,12 +3697,27 @@ private fun MoreSheet(
                         for (option in row) {
                             val selected = option.selected
                             val shortKey = option.prefValue.removePrefix("preference_photo_mode_")
+                            val highlighted = targetTag == "photo_mode_$shortKey"
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(40.dp)
+                                    .then(
+                                        if (highlighted) {
+                                            Modifier.bringIntoViewRequester(targetRequester)
+                                        } else {
+                                            Modifier
+                                        },
+                                    )
                                     .clip(RoundedCornerShape(12.dp))
                                     .background(if (selected) OcAccent else OcRaised)
+                                    .then(
+                                        if (highlighted) {
+                                            Modifier.border(1.5.dp, OcAccent, RoundedCornerShape(12.dp))
+                                        } else {
+                                            Modifier
+                                        },
+                                    )
                                     .clickable(enabled = !selected, role = Role.RadioButton) {
                                         onPhotoMode(option.prefValue)
                                     }
@@ -3391,7 +3761,8 @@ private fun MoreSheet(
                         )
                     },
                     tag = "resolution",
-                    modifier = Modifier.padding(top = 8.dp),
+                    modifier = Modifier.then(targetModifier("resolution")).padding(top = 8.dp),
+                    highlighted = targetTag == "resolution",
                 )
             }
             if (state.isVideo && state.videoResolutionEntries.isNotEmpty()) {
@@ -3410,7 +3781,8 @@ private fun MoreSheet(
                         )
                     },
                     tag = "video_resolution",
-                    modifier = Modifier.padding(top = 8.dp),
+                    modifier = Modifier.then(targetModifier("video_resolution")).padding(top = 8.dp),
+                    highlighted = targetTag == "video_resolution",
                 )
             }
             if (state.whiteBalanceEntries.isNotEmpty()) {
@@ -3429,7 +3801,8 @@ private fun MoreSheet(
                         )
                     },
                     tag = "white_balance",
-                    modifier = Modifier.padding(top = 8.dp),
+                    modifier = Modifier.then(targetModifier("white_balance")).padding(top = 8.dp),
+                    highlighted = targetTag == "white_balance",
                 )
             }
 
@@ -3448,7 +3821,8 @@ private fun MoreSheet(
                         )
                     },
                     tag = "nr_mode",
-                    modifier = Modifier.padding(top = 8.dp),
+                    modifier = Modifier.then(targetModifier("nr_mode")).padding(top = 8.dp),
+                    highlighted = targetTag == "nr_mode",
                 )
             }
             Spacer(Modifier.height(4.dp))
@@ -3464,7 +3838,8 @@ private fun MoreSheet(
                     openPicker("timer", timerLabel, state.timerEntries, state.timerIndex, onSelectTimer)
                 },
                 tag = "timer",
-                modifier = Modifier.padding(top = 8.dp),
+                modifier = Modifier.then(targetModifier("timer")).padding(top = 8.dp),
+                highlighted = targetTag == "timer",
             )
             if (state.focusEntries.isNotEmpty()) {
                 val label = context.getString(R.string.focus_mode)
@@ -3479,7 +3854,8 @@ private fun MoreSheet(
                         openPicker("focus", label, state.focusEntries, state.focusIndex, onSelectFocus)
                     },
                     tag = "focus",
-                    modifier = Modifier.padding(top = 8.dp),
+                    modifier = Modifier.then(targetModifier("focus")).padding(top = 8.dp),
+                    highlighted = targetTag == "focus",
                 )
             }
             if (!state.isVideo && state.repeatEntries.isNotEmpty()) {
@@ -3495,7 +3871,8 @@ private fun MoreSheet(
                         openPicker("repeat", label, state.repeatEntries, state.repeatIndex, onSelectRepeat)
                     },
                     tag = "repeat",
-                    modifier = Modifier.padding(top = 8.dp),
+                    modifier = Modifier.then(targetModifier("repeat")).padding(top = 8.dp),
+                    highlighted = targetTag == "repeat",
                 )
             }
             val gridLabel = context.getString(R.string.grid)
@@ -3510,16 +3887,20 @@ private fun MoreSheet(
                     openPicker("grid", gridLabel, state.gridEntries, state.gridIndex, onSelectGrid)
                 },
                 tag = "grid",
-                modifier = Modifier.padding(top = 8.dp),
+                modifier = Modifier.then(targetModifier("grid")).padding(top = 8.dp),
+                highlighted = targetTag == "grid",
             )
 
             if (state.supportsAutoStabilise) {
                 val checked = state.autoStabilise
+                val highlighted = targetTag == "more_auto_level"
                 Surface(
                     shape = RoundedCornerShape(14.dp),
                     color = OcRaised,
+                    border = if (highlighted) BorderStroke(1.5.dp, OcAccent) else null,
                     modifier = Modifier
                         .fillMaxWidth()
+                        .then(targetModifier("more_auto_level"))
                         .padding(top = 8.dp)
                         .height(40.dp)
                         .clip(RoundedCornerShape(14.dp))
@@ -3614,11 +3995,13 @@ private fun MoreStepperRow(
     onValueClick: (() -> Unit)? = null,
     tag: String,
     modifier: Modifier = Modifier,
+    highlighted: Boolean = false,
 ) {
     val context = LocalContext.current
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = OcRaised,
+        border = if (highlighted) BorderStroke(1.5.dp, OcAccent) else null,
         modifier = modifier.fillMaxWidth().height(40.dp),
     ) {
         Row(
