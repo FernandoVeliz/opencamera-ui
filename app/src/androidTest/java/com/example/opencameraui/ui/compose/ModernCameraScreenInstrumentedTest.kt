@@ -344,6 +344,20 @@ class ModernCameraScreenInstrumentedTest {
         waitNoNode("settings_location")
         waitNode("settings_hub")
 
+        // Settings manager, Licences and About & misc are Compose-native too.
+        composeRule.onNodeWithTag("settings_item_manager").performScrollTo().performClick()
+        waitNode("settings_manager")
+        composeRule.onNodeWithTag("settings_manager_action_preference_save_settings").assertExists()
+        composeRule.onNodeWithTag("settings_back").performScrollTo().performClick()
+        waitNoNode("settings_manager")
+        waitNode("settings_hub")
+        composeRule.onNodeWithTag("settings_item_licences").performScrollTo().performClick()
+        waitNode("settings_licences")
+        composeRule.onNodeWithTag("licences_row_preference_licence_open_camera").assertExists()
+        composeRule.onNodeWithTag("settings_back").performScrollTo().performClick()
+        waitNoNode("settings_licences")
+        waitNode("settings_hub")
+
         // Back inside the hub returns to the camera without opening any legacy screen.
         composeRule.onNodeWithTag("settings_back").performScrollTo().performClick()
         waitNoNode("settings_hub")
@@ -368,14 +382,16 @@ class ModernCameraScreenInstrumentedTest {
         waitNode("modern_more")
         composeRule.waitUntil(25_000) { previewReady() }
 
-        // "Full settings list" still opens the complete legacy root preference screen.
+        // "About & misc" replaces the legacy root settings list with a Compose screen.
         composeRule.onNodeWithTag("modern_settings").performClick()
         waitNode("settings_hub")
         composeRule.onNodeWithTag("settings_item_legacy").performScrollTo().performClick()
-        composeRule.waitUntil(12_000) { activity.getPreferenceFragment() != null }
-        // System Back closes the legacy root list and returns to the settings hub (not the camera).
+        waitNode("settings_misc")
+        composeRule.onNodeWithTag("misc_action_preference_online_help").assertExists()
+        composeRule.onNodeWithTag("misc_action_preference_about").assertExists()
+        // System Back closes About & misc and returns to the settings hub (not the camera).
         composeRule.runOnUiThread { activity.onBackPressedDispatcher.onBackPressed() }
-        composeRule.waitUntil(15_000) { activity.getPreferenceFragment() == null }
+        waitNoNode("settings_misc")
         waitNode("settings_hub")
         composeRule.onNodeWithTag("settings_back").performScrollTo().performClick()
         waitNoNode("settings_hub")

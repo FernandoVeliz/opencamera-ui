@@ -157,8 +157,12 @@
     <string name="ocui_settings_manager_summary">Save, restore or reset all Open Camera preferences.</string>
     <string name="ocui_settings_licences">Open source licences</string>
     <string name="ocui_settings_licences_summary">Licence notices for the components used by Open Camera.</string>
-    <string name="ocui_settings_legacy">Full settings list</string>
+    <string name="ocui_settings_legacy">About &amp; misc</string>
     <string name="ocui_settings_legacy_summary">Online help, camera API, privacy policy and about.</string>
+    <string name="ocui_settings_about_title">About OpenCam UI</string>
+    <string name="ocui_settings_about_body">OpenCam UI is an independent GPLv3 fork of Open Camera.\n\nBased on Open Camera v1.57.1 (© Mark Harman and Open Camera contributors).\n\nVersion: %1$s (%2$d)\nPackage: %3$s</string>
+    <string name="ocui_settings_privacy_title">Privacy policy</string>
+    <string name="ocui_settings_dialog_ok">OK</string>
     <string name="ocui_settings_item_cd">Open %1$s settings</string>
 
     <!-- Fork Compose More sheet: brief photo-mode descriptions -->
