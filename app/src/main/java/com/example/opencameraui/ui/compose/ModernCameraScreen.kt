@@ -108,7 +108,7 @@ import kotlin.math.roundToInt
 
 private enum class CameraSheet { NONE, LENSES, FORMAT, MORE }
 
-private enum class ComposeSettingsPage { PROCESSING }
+private enum class ComposeSettingsPage { PROCESSING, GUI }
 
 /**
  * Modern Compose camera screen laid over the existing Open Camera preview.
@@ -184,12 +184,22 @@ fun ModernCameraScreen(bridge: CameraScreenBridge) {
                         onSelect = { key, value -> bridge.setProcessingChoice(key, value) },
                         onBack = { settingsPage = null },
                     )
+                } else if (page == ComposeSettingsPage.GUI) {
+                    GuiSettingsScreen(
+                        choices = current.guiChoices,
+                        toggles = current.guiToggles,
+                        onChoice = { key, value -> bridge.setGuiChoice(key, value) },
+                        onToggle = { key, checked -> bridge.setGuiToggle(key, checked) },
+                        onBack = { settingsPage = null },
+                    )
                 } else {
                     SettingsHub(
                         onOpenCategory = { fragmentClassName ->
                             sheet = CameraSheet.NONE
                             if (fragmentClassName == PreferenceSubProcessing::class.java.name) {
                                 settingsPage = ComposeSettingsPage.PROCESSING
+                            } else if (fragmentClassName == PreferenceSubGUI::class.java.name) {
+                                settingsPage = ComposeSettingsPage.GUI
                             } else {
                                 bridge.openSettingsSubScreen(fragmentClassName)
                             }
@@ -663,6 +673,195 @@ private fun ProcessingSettingsScreen(
                                     fontWeight = FontWeight.Bold,
                                 )
                             }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Compose-native replacement for the legacy On-screen GUI settings category: UI placement and
+ * immersive-mode choosers plus every show/hide toggle, gated by the same camera capabilities as
+ * PreferenceSubGUI. Changes apply immediately without reopening the camera.
+ */
+@Composable
+private fun GuiSettingsScreen(
+    choices: List<GuiChoice>,
+    toggles: List<GuiToggle>,
+    onChoice: (String, String) -> Unit,
+    onToggle: (String, Boolean) -> Unit,
+    onBack: () -> Unit,
+) {
+    val context = LocalContext.current
+    Surface(
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag("settings_gui"),
+        color = OcHubBackground,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 28.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(OcBarSurface)
+                        .border(1.dp, OcStroke, CircleShape)
+                        .clickable(role = Role.Button, onClick = onBack)
+                        .semantics { contentDescription = context.getString(R.string.ocui_settings_back) }
+                        .testTag("settings_back"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "‹",
+                        color = OcTextPrimary,
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Text(
+                    text = context.getString(R.string.ocui_settings_gui),
+                    color = OcTextPrimary,
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+            Text(
+                text = context.getString(R.string.ocui_settings_gui_summary),
+                color = OcTextSecondary,
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
+                modifier = Modifier.padding(top = 10.dp),
+            )
+            Text(
+                text = context.getString(R.string.ocui_settings_gui_legacy_note),
+                color = OcTextSecondary,
+                fontSize = 11.sp,
+                lineHeight = 15.sp,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+            SettingsSectionHeader(context.getString(R.string.ocui_settings_gui_layout))
+            for (choice in choices) {
+                Text(
+                    text = choice.title,
+                    color = OcTextPrimary,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(top = 12.dp, bottom = 6.dp),
+                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(OcRaised)
+                        .padding(4.dp),
+                ) {
+                    for ((index, value) in choice.values.withIndex()) {
+                        val entry = choice.entries.getOrNull(index) ?: value
+                        val selected = value == choice.selectedValue
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(38.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (selected) OcAccent else Color.Transparent)
+                                .clickable(enabled = !selected, role = Role.RadioButton) {
+                                    onChoice(choice.key, value)
+                                }
+                                .semantics {
+                                    contentDescription = "${choice.title}: $entry"
+                                    this.selected = selected
+                                }
+                                .testTag("gui_choice_${choice.key}_$value")
+                                .padding(horizontal = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = entry,
+                                color = if (selected) OcOnAccent else OcTextPrimary,
+                                fontSize = 13.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (selected) {
+                                Text(
+                                    text = "✓",
+                                    color = OcOnAccent,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            SettingsSectionHeader(context.getString(R.string.ocui_settings_gui_toggles))
+            for (toggle in toggles) {
+                val checked = toggle.checked
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(OcRaised)
+                        .clickable(role = Role.Checkbox) { onToggle(toggle.key, !checked) }
+                        .semantics {
+                            contentDescription = "${toggle.title}. ${toggle.summary}"
+                            this.selected = checked
+                        }
+                        .testTag("gui_toggle_${toggle.key}")
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = toggle.title,
+                            color = OcTextPrimary,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                        Text(
+                            text = toggle.summary,
+                            color = OcTextSecondary,
+                            fontSize = 11.sp,
+                            lineHeight = 15.sp,
+                            modifier = Modifier.padding(top = 2.dp),
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(20.dp)
+                            .clip(RoundedCornerShape(5.dp))
+                            .background(if (checked) OcAccent else Color.Transparent)
+                            .border(
+                                width = 1.5.dp,
+                                color = if (checked) OcAccent else OcTextSecondary,
+                                shape = RoundedCornerShape(5.dp),
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (checked) {
+                            Text(
+                                text = "✓",
+                                color = OcOnAccent,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
                         }
                     }
                 }

@@ -4031,6 +4031,21 @@ public class MainActivity extends AppCompatActivity implements PreferenceFragmen
         }, 5000);
     }
 
+    /** Fork: apply keep-screen-on, max-brightness and immersive-mode preferences immediately
+     *  from the Compose-native On-screen GUI settings screen without reopening the camera.
+     */
+    public void applyGuiWindowPreferences() {
+        SharedPreferences sharedPreferences = PreferenceManager.getDefaultSharedPreferences(this);
+        if( sharedPreferences.getBoolean(PreferenceKeys.KeepDisplayOnPreferenceKey, true) ) {
+            this.getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        }
+        else {
+            this.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        }
+        setBrightnessForCamera(false);
+        initImmersiveMode();
+    }
+
     public void initImmersiveMode() {
         if( !usingKitKatImmersiveMode() ) {
             setImmersiveMode(true);

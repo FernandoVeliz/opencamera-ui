@@ -143,6 +143,9 @@
     <string name="ocui_settings_processing">Processing</string>
     <string name="ocui_settings_processing_summary">Anti-banding, edge mode and noise-reduction mode.</string>
     <string name="ocui_settings_processing_unavailable">Processing options are not available because the camera is not ready.</string>
+    <string name="ocui_settings_gui_layout">LAYOUT</string>
+    <string name="ocui_settings_gui_toggles">ON-SCREEN CONTROLS AND ICONS</string>
+    <string name="ocui_settings_gui_legacy_note">Some show/hide options control the classic Open Camera controls; they are kept here so every preference stays reachable.</string>
     <string name="ocui_settings_manager">Settings manager</string>
     <string name="ocui_settings_manager_summary">Save, restore or reset all Open Camera preferences.</string>
     <string name="ocui_settings_licences">Open source licences</string>

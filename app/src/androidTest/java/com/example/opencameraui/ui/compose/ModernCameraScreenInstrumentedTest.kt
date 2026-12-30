@@ -289,6 +289,35 @@ class ModernCameraScreenInstrumentedTest {
         waitNoNode("settings_processing")
         waitNode("settings_hub")
 
+        // On-screen GUI is Compose-native too: open it, round-trip a harmless toggle, Back to hub.
+        composeRule.onNodeWithTag("settings_item_gui").performScrollTo().performClick()
+        waitNode("settings_gui")
+        val whatsNewBefore = prefs().getBoolean("preference_show_whats_new", true)
+        composeRule.onNodeWithTag("gui_toggle_preference_show_whats_new").performScrollTo().assertExists()
+        composeRule.onNodeWithTag("gui_toggle_preference_show_whats_new").performScrollTo().performClick()
+        composeRule.waitUntil(8_000) {
+            prefs().getBoolean("preference_show_whats_new", true) != whatsNewBefore
+        }
+        // Wait for the 110 ms bridge poll to refresh the Compose state before clicking again,
+        // otherwise the second click would resend the same value from the stale checked state.
+        composeRule.waitUntil(8_000) {
+            composeRule.onAllNodesWithTag("gui_toggle_preference_show_whats_new")
+                .fetchSemanticsNodes().firstOrNull()
+                ?.config?.getOrNull(SemanticsProperties.Selected) == !whatsNewBefore
+        }
+        composeRule.onNodeWithTag("gui_toggle_preference_show_whats_new").performScrollTo().performClick()
+        composeRule.waitUntil(8_000) {
+            prefs().getBoolean("preference_show_whats_new", true) == whatsNewBefore
+        }
+        composeRule.waitUntil(8_000) {
+            composeRule.onAllNodesWithTag("gui_toggle_preference_show_whats_new")
+                .fetchSemanticsNodes().firstOrNull()
+                ?.config?.getOrNull(SemanticsProperties.Selected) == whatsNewBefore
+        }
+        composeRule.onNodeWithTag("settings_back").performScrollTo().performClick()
+        waitNoNode("settings_gui")
+        waitNode("settings_hub")
+
         // Back inside the hub returns to the camera without opening any legacy screen.
         composeRule.onNodeWithTag("settings_back").performScrollTo().performClick()
         waitNoNode("settings_hub")
