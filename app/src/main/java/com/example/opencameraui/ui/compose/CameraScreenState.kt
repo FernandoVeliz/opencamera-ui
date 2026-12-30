@@ -119,6 +119,8 @@ data class CameraScreenState(
     val photoModes: List<PhotoModeOption> = emptyList(),
     val resolutionEntries: List<String> = emptyList(),
     val resolutionIndex: Int = 0,
+    val videoResolutionEntries: List<String> = emptyList(),
+    val videoResolutionIndex: Int = 0,
     val whiteBalanceEntries: List<String> = emptyList(),
     val whiteBalanceIndex: Int = 0,
     val processingChoices: List<ProcessingChoice> = emptyList(),
@@ -865,6 +867,28 @@ class CameraScreenBridge(
         return items
     }
 
+    private fun currentVideoQualityKey(): String {
+        val app = activity.getApplicationInterface()
+        val fpsValue = app.getVideoFPSPref()
+        return PreferenceKeys.getVideoQualityPreferenceKey(
+            cachedCameraId,
+            app.getCameraIdSPhysicalPref(),
+            preview.fpsIsHighSpeed(fpsValue),
+        )
+    }
+
+    private fun videoQualitySelectedValue(prefs: SharedPreferences, key: String): String {
+        val saved = prefs.getString(key, "") ?: ""
+        if (saved.isNotEmpty()) return saved
+        return preview.getVideoQualityHander().getCurrentVideoQuality() ?: ""
+    }
+
+    private fun videoResolutionIndexFor(prefs: SharedPreferences, key: String, values: List<String>): Int {
+        if (values.isEmpty()) return 0
+        val index = values.indexOf(videoQualitySelectedValue(prefs, key))
+        return if (index < 0) 0 else index
+    }
+
     private fun buildVideoItems(
         prefs: SharedPreferences,
         videoQualityKey: String,
@@ -878,9 +902,7 @@ class CameraScreenBridge(
             } else {
                 ""
             }
-            val saved = prefs.getString(videoQualityKey, "") ?: ""
-            val current = preview.getVideoQualityHander().getCurrentVideoQuality() ?: ""
-            val selected = if (saved.isNotEmpty()) saved else current
+            val selected = videoQualitySelectedValue(prefs, videoQualityKey)
             items.add(
                 SettingsItem.Choice(
                     SettingsChoice(videoQualityKey, title, cachedVideoQualityEntries, cachedVideoQualityValues, selected),
@@ -1521,6 +1543,7 @@ class CameraScreenBridge(
         if (cameraReady) {
             refreshVideoCaches(fpsValue)
         }
+        val videoResolutionIndex = videoResolutionIndexFor(sharedPrefs, videoQualityKey, cachedVideoQualityValues)
         val photoItems = buildPhotoItems(sharedPrefs, cachedCameraId, physical)
         val videoItems = buildVideoItems(sharedPrefs, videoQualityKey, videoFpsKey, videoHighSpeed)
         val controlsItems = buildControlsItems(sharedPrefs)
@@ -1548,6 +1571,8 @@ class CameraScreenBridge(
             photoModes = photoModes,
             resolutionEntries = resolutionLabels,
             resolutionIndex = resolutionIndex,
+            videoResolutionEntries = cachedVideoQualityEntries,
+            videoResolutionIndex = videoResolutionIndex,
             whiteBalanceEntries = whiteBalanceLabels,
             whiteBalanceIndex = whiteBalanceIndex,
             processingChoices = processingChoices,
@@ -1649,7 +1674,13 @@ class CameraScreenBridge(
         val current = timerValues.indexOf(prefs.getString(PreferenceKeys.TimerPreferenceKey, "0") ?: "0")
             .coerceAtLeast(0)
         val next = (current + delta).coerceIn(0, timerValues.lastIndex)
-        prefs.edit().putString(PreferenceKeys.TimerPreferenceKey, timerValues[next]).apply()
+        if (next != current) selectTimer(next)
+    }
+
+    fun selectTimer(index: Int) {
+        if (index !in timerValues.indices) return
+        val prefs = PreferenceManager.getDefaultSharedPreferences(activity)
+        prefs.edit().putString(PreferenceKeys.TimerPreferenceKey, timerValues[index]).apply()
     }
 
     fun stepRepeat(delta: Int) {
@@ -1658,7 +1689,13 @@ class CameraScreenBridge(
             prefs.getString(PreferenceKeys.RepeatModePreferenceKey, "1") ?: "1",
         ).coerceAtLeast(0)
         val next = (current + delta).coerceIn(0, repeatValues.lastIndex)
-        prefs.edit().putString(PreferenceKeys.RepeatModePreferenceKey, repeatValues[next]).apply()
+        if (next != current) selectRepeat(next)
+    }
+
+    fun selectRepeat(index: Int) {
+        if (index !in repeatValues.indices) return
+        val prefs = PreferenceManager.getDefaultSharedPreferences(activity)
+        prefs.edit().putString(PreferenceKeys.RepeatModePreferenceKey, repeatValues[index]).apply()
     }
 
     fun stepFocus(delta: Int) {
@@ -1669,8 +1706,18 @@ class CameraScreenBridge(
         if (values.isEmpty()) return
         val current = values.indexOf(preview.getCurrentFocusValue()).coerceAtLeast(0)
         val next = (current + delta).coerceIn(0, values.lastIndex)
-        if (next != current) {
-            preview.updateFocus(values[next], false, true)
+        if (next != current) selectFocus(next)
+    }
+
+    fun selectFocus(index: Int) {
+        val values = focusOptions(
+            preview.isVideo(),
+            activity.getApplicationInterface().getPhotoMode(),
+        ).second
+        if (index !in values.indices) return
+        val value = values[index]
+        if (value != preview.getCurrentFocusValue()) {
+            preview.updateFocus(value, false, true)
         }
     }
 
@@ -1678,17 +1725,20 @@ class CameraScreenBridge(
         val app = activity.getApplicationInterface()
         val current = nrModeValues.indexOf(app.getNRMode()).coerceAtLeast(0)
         val next = (current + delta).coerceIn(0, nrModeValues.lastIndex)
-        if (next == current) return
-        app.setNRMode(nrModeValues[next])
+        if (next != current) selectNrMode(next)
+    }
+
+    fun selectNrMode(index: Int) {
+        if (index !in nrModeValues.indices) return
+        val app = activity.getApplicationInterface()
+        if (nrModeValues[index] == app.getNRMode()) return
+        app.setNRMode(nrModeValues[index])
         preview.setupBurstMode()
     }
 
-    fun stepResolution(delta: Int) {
-        val sizes = resolutionSizes()
-        if (sizes.isEmpty()) return
+    private fun currentResolutionIndex(sizes: List<CameraController.Size>): Int {
         val prefs = PreferenceManager.getDefaultSharedPreferences(activity)
-        val key = resolutionKey()
-        val saved = parseResolution(prefs.getString(key, null))
+        val saved = parseResolution(prefs.getString(resolutionKey(), null))
         val current = preview.getCurrentPictureSize()
         var index = sizes.indexOfFirst { size ->
             saved != null && size.width == saved.first && size.height == saved.second
@@ -1698,16 +1748,50 @@ class CameraScreenBridge(
                 current != null && size.width == current.width && size.height == current.height
             }
         }
-        if (index < 0) index = 0
+        return if (index < 0) 0 else index
+    }
+
+    fun stepResolution(delta: Int) {
+        val sizes = resolutionSizes()
+        if (sizes.isEmpty()) return
+        val index = currentResolutionIndex(sizes)
         val next = (index + delta).coerceIn(0, sizes.lastIndex)
-        if (next == index) return
-        val size = sizes[next]
+        if (next != index) selectResolution(next)
+    }
+
+    fun selectResolution(index: Int) {
+        val sizes = resolutionSizes()
+        if (index !in sizes.indices) return
+        val prefs = PreferenceManager.getDefaultSharedPreferences(activity)
+        val key = resolutionKey()
+        val size = sizes[index]
         prefs.edit().putString(key, "${size.width} ${size.height}").apply()
         resolutionHandler.removeCallbacks(resolutionApplyRunnable)
         resolutionHandler.postDelayed(
             resolutionApplyRunnable,
             if (activity.getApplicationInterface().isCameraExtensionPref()) 800L else 400L,
         )
+    }
+
+    /** Change video resolution from the main camera screen More sheet. */
+    fun stepVideoResolution(delta: Int) {
+        val values = cachedVideoQualityValues
+        if (values.isEmpty()) return
+        val prefs = PreferenceManager.getDefaultSharedPreferences(activity)
+        val index = videoResolutionIndexFor(prefs, currentVideoQualityKey(), values)
+        val next = (index + delta).coerceIn(0, values.lastIndex)
+        if (next != index) selectVideoResolution(next)
+    }
+
+    fun selectVideoResolution(index: Int) {
+        val values = cachedVideoQualityValues
+        if (index !in values.indices) return
+        val prefs = PreferenceManager.getDefaultSharedPreferences(activity)
+        val key = currentVideoQualityKey()
+        val current = videoResolutionIndexFor(prefs, key, values)
+        if (index == current) return
+        prefs.edit().putString(key, values[index]).apply()
+        applyVideoPreferenceChange(key)
     }
 
     /** Apply one Processing setting choice (anti-banding / edge mode / noise reduction mode). */
@@ -1760,7 +1844,14 @@ class CameraScreenBridge(
         val prefs = PreferenceManager.getDefaultSharedPreferences(activity)
         val current = (prefs.getString(PreferenceKeys.GhostImageAlphaPreferenceKey, "50") ?: "50")
             .toIntOrNull() ?: 50
-        val next = (current + delta * 5).coerceIn(5, 80)
+        setGhostImageAlpha(current + delta * 5)
+    }
+
+    fun setGhostImageAlpha(value: Int) {
+        val prefs = PreferenceManager.getDefaultSharedPreferences(activity)
+        val next = value.coerceIn(5, 80)
+        val current = (prefs.getString(PreferenceKeys.GhostImageAlphaPreferenceKey, "50") ?: "50")
+            .toIntOrNull() ?: 50
         if (next == current) return
         prefs.edit().putString(PreferenceKeys.GhostImageAlphaPreferenceKey, next.toString()).apply()
         activity.getApplicationInterface().getDrawPreview().updateSettings()
@@ -1852,6 +1943,32 @@ class CameraScreenBridge(
         activity.getApplicationInterface().getDrawPreview().updateSettings()
     }
 
+    private fun currentListPreferenceIndex(
+        prefs: SharedPreferences,
+        key: String,
+        values: List<String>,
+        default: String,
+    ): Int {
+        if (values.isEmpty()) return -1
+        val stored = prefs.getString(key, default) ?: default
+        val index = values.indexOf(stored)
+        return if (index < 0) values.indexOf(default).coerceAtLeast(0) else index
+    }
+
+    private fun setListPreferenceIndex(
+        prefs: SharedPreferences,
+        key: String,
+        values: List<String>,
+        default: String,
+        targetIndex: Int,
+    ): Boolean {
+        if (targetIndex !in values.indices) return false
+        val current = currentListPreferenceIndex(prefs, key, values, default)
+        if (targetIndex == current) return false
+        prefs.edit().putString(key, values[targetIndex]).apply()
+        return true
+    }
+
     private fun stepListPreference(
         prefs: SharedPreferences,
         key: String,
@@ -1859,14 +1976,10 @@ class CameraScreenBridge(
         default: String,
         delta: Int,
     ): Boolean {
-        if (values.isEmpty()) return false
-        val stored = prefs.getString(key, default) ?: default
-        var index = values.indexOf(stored)
-        if (index < 0) index = values.indexOf(default).coerceAtLeast(0)
-        val next = (index + delta).coerceIn(0, values.lastIndex)
-        if (next == index) return false
-        prefs.edit().putString(key, values[next]).apply()
-        return true
+        val current = currentListPreferenceIndex(prefs, key, values, default)
+        if (current < 0) return false
+        val next = (current + delta).coerceIn(0, values.lastIndex)
+        return setListPreferenceIndex(prefs, key, values, default, next)
     }
 
     fun setPhotoChoice(key: String, value: String) {
@@ -1897,6 +2010,20 @@ class CameraScreenBridge(
             )
             PreferenceKeys.StampFontSizePreferenceKey -> stepListPreference(
                 prefs, key, stampFontSizeValues, "12", delta,
+            )
+            else -> false
+        }
+        if (changed) applyPhotoPreferenceChange(key)
+    }
+
+    fun setPhotoStepperIndex(key: String, index: Int) {
+        val prefs = PreferenceManager.getDefaultSharedPreferences(activity)
+        val changed = when (key) {
+            PreferenceKeys.QualityPreferenceKey -> setListPreferenceIndex(
+                prefs, key, qualityValues, "90", index,
+            )
+            PreferenceKeys.StampFontSizePreferenceKey -> setListPreferenceIndex(
+                prefs, key, stampFontSizeValues, "12", index,
             )
             else -> false
         }
@@ -1963,6 +2090,16 @@ class CameraScreenBridge(
         if (changed) applyVideoPreferenceChange(key)
     }
 
+    fun setVideoStepperIndex(key: String, index: Int) {
+        val prefs = PreferenceManager.getDefaultSharedPreferences(activity)
+        val changed = if (key == PreferenceKeys.VideoProfileGammaPreferenceKey) {
+            setListPreferenceIndex(prefs, key, videoProfileGammaValues, "2.2", index)
+        } else {
+            false
+        }
+        if (changed) applyVideoPreferenceChange(key)
+    }
+
     private fun applyVideoPreferenceChange(key: String) {
         val cameraUpdate = key.startsWith("video_quality_") ||
             key == "preference_video_quality" ||
@@ -2019,6 +2156,16 @@ class CameraScreenBridge(
         val prefs = PreferenceManager.getDefaultSharedPreferences(activity)
         val changed = if (key == PreferenceKeys.AudioNoiseControlSensitivityPreferenceKey) {
             stepListPreference(prefs, key, audioNoiseSensitivityValues, "0", delta)
+        } else {
+            false
+        }
+        if (changed) applyControlsPreferenceChange(key)
+    }
+
+    fun setControlsStepperIndex(key: String, index: Int) {
+        val prefs = PreferenceManager.getDefaultSharedPreferences(activity)
+        val changed = if (key == PreferenceKeys.AudioNoiseControlSensitivityPreferenceKey) {
+            setListPreferenceIndex(prefs, key, audioNoiseSensitivityValues, "0", index)
         } else {
             false
         }
@@ -2105,8 +2252,14 @@ class CameraScreenBridge(
         ) ?: CameraController.WHITE_BALANCE_DEFAULT
         val current = values.indexOf(currentValue).coerceAtLeast(0)
         val next = (current + delta).coerceIn(0, values.lastIndex)
-        if (next == current) return
-        val value = values[next]
+        if (next != current) selectWhiteBalance(next)
+    }
+
+    fun selectWhiteBalance(index: Int) {
+        val (_, values) = whiteBalanceOptions()
+        if (index !in values.indices) return
+        val prefs = PreferenceManager.getDefaultSharedPreferences(activity)
+        val value = values[index]
         prefs.edit().putString(PreferenceKeys.WhiteBalancePreferenceKey, value).apply()
         val controller = preview.getCameraController() ?: return
         var temperature = -1
@@ -2135,7 +2288,13 @@ class CameraScreenBridge(
                 ?: "preference_grid_none",
         ).coerceAtLeast(0)
         val next = (current + delta).coerceIn(0, gridValues.lastIndex)
-        prefs.edit().putString(PreferenceKeys.ShowGridPreferenceKey, gridValues[next]).apply()
+        if (next != current) selectGrid(next)
+    }
+
+    fun selectGrid(index: Int) {
+        if (index !in gridValues.indices) return
+        val prefs = PreferenceManager.getDefaultSharedPreferences(activity)
+        prefs.edit().putString(PreferenceKeys.ShowGridPreferenceKey, gridValues[index]).apply()
         activity.getApplicationInterface().getDrawPreview().updateSettings()
     }
 

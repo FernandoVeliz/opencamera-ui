@@ -228,6 +228,27 @@ class ModernCameraScreenInstrumentedTest {
         composeRule.waitUntil(8_000) {
             prefs().getString("preference_timer", "0") == timerBefore
         }
+        // Tapping the value opens the full list; selecting an option applies it directly.
+        composeRule.onNodeWithTag("timer_value").performScrollTo().performClick()
+        waitNode("timer_picker")
+        composeRule.onNodeWithTag("timer_option_2").performClick()
+        composeRule.waitUntil(8_000) {
+            prefs().getString("preference_timer", "0") == "2"
+        }
+        waitNoNode("timer_picker")
+        composeRule.waitUntil(8_000) {
+            composeRule.onAllNodesWithTag("timer_value").fetchSemanticsNodes().firstOrNull()
+                ?.config?.getOrNull(SemanticsProperties.Text)?.firstOrNull()?.text == "2s"
+        }
+        composeRule.onNodeWithTag("timer_value").performScrollTo().performClick()
+        waitNode("timer_picker")
+        val timerValues = listOf("0", "1", "2", "3", "5", "10", "15", "20", "30", "60", "120", "300")
+        val restoreIndex = timerValues.indexOf(timerBefore).coerceAtLeast(0)
+        composeRule.onNodeWithTag("timer_option_$restoreIndex").performClick()
+        composeRule.waitUntil(8_000) {
+            prefs().getString("preference_timer", "0") == timerBefore
+        }
+        waitNoNode("timer_picker")
         if (composeRule.onAllNodesWithTag("repeat_next").fetchSemanticsNodes().isNotEmpty()) {
             val repeatBefore = prefs().getString("preference_burst_mode", "1")
             composeRule.onNodeWithTag("repeat_next").performScrollTo().performClick()
@@ -294,6 +315,10 @@ class ModernCameraScreenInstrumentedTest {
         waitNode("settings_photo")
         composeRule.onNodeWithTag("photo_choice_preference_image_format_preference_image_format_jpeg").assertExists()
         composeRule.onNodeWithTag("photo_step_preference_quality_next").performScrollTo().assertExists()
+        composeRule.onNodeWithTag("photo_step_preference_quality_value").performScrollTo().performClick()
+        waitNode("photo_step_preference_quality_picker")
+        composeRule.onNodeWithTag("photo_step_preference_quality_picker_close").performClick()
+        waitNoNode("photo_step_preference_quality_picker")
         composeRule.onNodeWithTag("photo_text_preference_exif_artist").performScrollTo().assertExists()
         composeRule.onNodeWithTag("settings_back").performScrollTo().performClick()
         waitNoNode("settings_photo")
@@ -364,6 +389,10 @@ class ModernCameraScreenInstrumentedTest {
         composeRule.onNodeWithTag("settings_item_preview").performScrollTo().performClick()
         waitNode("settings_preview")
         composeRule.onNodeWithTag("preview_ghost_alpha_next").performScrollTo().assertExists()
+        composeRule.onNodeWithTag("preview_ghost_alpha_value").performScrollTo().performClick()
+        waitNode("preview_ghost_alpha_picker")
+        composeRule.onNodeWithTag("preview_ghost_alpha_picker_close").performClick()
+        waitNoNode("preview_ghost_alpha_picker")
         composeRule.onNodeWithTag("preview_toggle_preference_thumbnail_animation").performScrollTo().assertExists()
         composeRule.onNodeWithTag("settings_back").performScrollTo().performClick()
         waitNoNode("settings_preview")
@@ -490,6 +519,18 @@ class ModernCameraScreenInstrumentedTest {
             waitNoNode("format_cycle")
             waitNoNode("exposure_panel")
             waitNode("shutter")
+            // Video resolution is available from the main screen More sheet in video mode;
+            // tapping its value opens the full quality list.
+            composeRule.onNodeWithTag("modern_more").performClick()
+            waitNode("more_sheet")
+            composeRule.onNodeWithTag("video_resolution_next").performScrollTo().assertExists()
+            composeRule.onNodeWithTag("video_resolution_value").performScrollTo().performClick()
+            waitNode("video_resolution_picker")
+            composeRule.onNodeWithTag("video_resolution_picker_close").performClick()
+            waitNoNode("video_resolution_picker")
+            composeRule.onNodeWithTag("sheet_done").performScrollTo().performClick()
+            waitNoNode("more_sheet")
+            waitNode("modern_more")
             Thread.sleep(350)
             waitEnabled("mode_photo")
             composeRule.onNodeWithTag("mode_photo").performClick()
