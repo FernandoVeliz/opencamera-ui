@@ -25,6 +25,30 @@ import java.util.Locale
 private const val SETTINGS_SEARCH_HISTORY_KEY = "ocui_settings_search_history"
 private const val MAX_SETTINGS_SEARCH_HISTORY = 10
 
+// Main-screen quick-controls strip. Visibility and per-shortcut enablement are app-side Compose
+// preferences (not engine settings) so the strip customizes instantly without reconfiguring the
+// camera. The last non-off value of each multi-value shortcut is remembered for one-tap toggling.
+const val QUICK_CONTROLS_VISIBLE_KEY = "ocui_quick_controls_visible"
+private const val QUICK_CONTROL_KEY_PREFIX = "ocui_quick_control_"
+private const val QUICK_HISTOGRAM_LAST_KEY = "ocui_quick_histogram_last"
+private const val QUICK_GRID_LAST_KEY = "ocui_quick_grid_last"
+private const val QUICK_FOCUS_PEAKING_LAST_KEY = "ocui_quick_focus_peaking_last"
+private const val QUICK_ZEBRA_LAST_KEY = "ocui_quick_zebra_last"
+private const val HISTOGRAM_OFF = "preference_histogram_off"
+private const val GRID_NONE = "preference_grid_none"
+private const val FOCUS_PEAKING_OFF = "preference_focus_peaking_off"
+private const val ZEBRA_OFF = "0"
+
+const val QUICK_CONTROL_HISTOGRAM = "histogram"
+const val QUICK_CONTROL_GRID = "grid"
+const val QUICK_CONTROL_TIMER = "timer"
+const val QUICK_CONTROL_AUTO_LEVEL = "auto_level"
+const val QUICK_CONTROL_FOCUS_PEAKING = "focus_peaking"
+const val QUICK_CONTROL_ZEBRA_STRIPES = "zebra_stripes"
+const val QUICK_CONTROL_LOCATION = "location"
+
+fun quickControlEnabledKey(id: String): String = "$QUICK_CONTROL_KEY_PREFIX$id"
+
 private fun parseSettingsSearchHistory(raw: String?): List<String> {
     if (raw.isNullOrEmpty()) return emptyList()
     return raw.split('\n')
@@ -69,6 +93,14 @@ data class SettingsToggle(
     val summary: String,
     val checked: Boolean,
     val enabled: Boolean = true,
+)
+
+/** One configurable shortcut shown in the main camera screen's quick-controls strip. */
+data class QuickControl(
+    val id: String,
+    val title: String,
+    val active: Boolean,
+    val valueLabel: String? = null,
 )
 
 /** One text-entry preference (legacy MyEditTextPreference) shown in a Compose dialog. */
@@ -139,6 +171,9 @@ data class CameraScreenState(
     val processingChoices: List<ProcessingChoice> = emptyList(),
     val guiChoices: List<SettingsChoice> = emptyList(),
     val guiToggles: List<SettingsToggle> = emptyList(),
+    val quickControlToggles: List<SettingsToggle> = emptyList(),
+    val quickControlsVisible: Boolean = true,
+    val quickControls: List<QuickControl> = emptyList(),
     val previewChoices: List<SettingsChoice> = emptyList(),
     val previewToggles: List<SettingsToggle> = emptyList(),
     val ghostImageAlpha: Int = 50,
@@ -186,6 +221,9 @@ class CameraScreenBridge(
     private val repeatValues = activity.resources.getStringArray(R.array.preference_burst_mode_values).toList()
     private val gridEntries = activity.resources.getStringArray(R.array.preference_grid_entries).toList()
     private val gridValues = activity.resources.getStringArray(R.array.preference_grid_values).toList()
+    private val histogramValues = activity.resources.getStringArray(R.array.preference_histogram_values).toList()
+    private val focusPeakingValues = activity.resources.getStringArray(R.array.preference_focus_peaking_values).toList()
+    private val zebraStripesValues = activity.resources.getStringArray(R.array.preference_zebra_stripes_values).toList()
     private val allFocusValues = activity.resources.getStringArray(R.array.focus_mode_values).toList()
     private val allFocusEntries = activity.resources.getStringArray(R.array.focus_mode_entries).toList()
     private val nrModeEntries = activity.resources.getStringArray(R.array.preference_nr_mode_entries).toList()
@@ -1562,6 +1600,91 @@ class CameraScreenBridge(
         val videoItems = buildVideoItems(sharedPrefs, videoQualityKey, videoFpsKey, videoHighSpeed)
         val controlsItems = buildControlsItems(sharedPrefs)
         val remoteItems = buildRemoteItems(sharedPrefs)
+        // Main-screen quick-controls strip: ordered shortcuts, capability-gated the same way as
+        // the Preview/GUI settings that own them. Defaults show Histogram, Grid, Timer, Auto-level
+        // and Focus peaking (where supported); Zebra and Location are opt-in.
+        val quickControlsVisible = sharedPrefs.getBoolean(QUICK_CONTROLS_VISIBLE_KEY, true)
+        val histogramPref = sharedPrefs.getString(PreferenceKeys.HistogramPreferenceKey, HISTOGRAM_OFF)
+            ?: HISTOGRAM_OFF
+        val focusPeakingPref = sharedPrefs.getString(PreferenceKeys.FocusPeakingPreferenceKey, FOCUS_PEAKING_OFF)
+            ?: FOCUS_PEAKING_OFF
+        val zebraPref = sharedPrefs.getString(PreferenceKeys.ZebraStripesPreferenceKey, ZEBRA_OFF) ?: ZEBRA_OFF
+        val autoStabilisePref = sharedPrefs.getBoolean(PreferenceKeys.AutoStabilisePreferenceKey, false)
+        val quickControls = ArrayList<QuickControl>()
+        val quickControlToggles = ArrayList<SettingsToggle>()
+        quickControlToggles.add(
+            SettingsToggle(
+                key = QUICK_CONTROLS_VISIBLE_KEY,
+                title = context.getString(R.string.ocui_quick_controls_show),
+                summary = context.getString(R.string.ocui_quick_controls_show_summary),
+                checked = quickControlsVisible,
+            ),
+        )
+        fun addQuickControl(
+            id: String,
+            title: String,
+            supported: Boolean,
+            defaultEnabled: Boolean,
+            active: Boolean,
+            valueLabel: String? = null,
+        ) {
+            if (!supported) return
+            val enabled = sharedPrefs.getBoolean(quickControlEnabledKey(id), defaultEnabled)
+            quickControlToggles.add(
+                SettingsToggle(
+                    key = quickControlEnabledKey(id),
+                    title = context.getString(R.string.ocui_quick_control_toggle_title, title),
+                    summary = context.getString(R.string.ocui_quick_control_toggle_summary, title),
+                    checked = enabled,
+                ),
+            )
+            if (enabled) {
+                quickControls.add(QuickControl(id, title, active, valueLabel))
+            }
+        }
+        addQuickControl(
+            QUICK_CONTROL_HISTOGRAM, context.getString(R.string.ocui_quick_control_histogram),
+            supported = previewBitmaps,
+            defaultEnabled = true,
+            active = histogramPref != HISTOGRAM_OFF,
+        )
+        addQuickControl(
+            QUICK_CONTROL_GRID, context.getString(R.string.ocui_quick_control_grid),
+            supported = true,
+            defaultEnabled = true,
+            active = gridPref != GRID_NONE,
+        )
+        addQuickControl(
+            QUICK_CONTROL_TIMER, context.getString(R.string.preference_timer),
+            supported = true,
+            defaultEnabled = true,
+            active = timerPref != "0",
+            valueLabel = if (timerPref != "0") timerEntries.getOrNull(timerIndex) else null,
+        )
+        addQuickControl(
+            QUICK_CONTROL_AUTO_LEVEL, context.getString(R.string.preference_auto_stabilise),
+            supported = activity.supportsAutoStabilise(),
+            defaultEnabled = true,
+            active = autoStabilisePref,
+        )
+        addQuickControl(
+            QUICK_CONTROL_FOCUS_PEAKING, context.getString(R.string.preference_focus_peaking),
+            supported = previewBitmaps,
+            defaultEnabled = true,
+            active = focusPeakingPref != FOCUS_PEAKING_OFF,
+        )
+        addQuickControl(
+            QUICK_CONTROL_ZEBRA_STRIPES, context.getString(R.string.ocui_quick_control_zebra_stripes),
+            supported = previewBitmaps,
+            defaultEnabled = false,
+            active = zebraPref != ZEBRA_OFF,
+        )
+        addQuickControl(
+            QUICK_CONTROL_LOCATION, context.getString(R.string.ocui_quick_control_location),
+            supported = true,
+            defaultEnabled = false,
+            active = locationEnabled,
+        )
         return CameraScreenState(
             ready = cameraReady,
             isVideo = isVideo,
@@ -1592,6 +1715,9 @@ class CameraScreenBridge(
             processingChoices = processingChoices,
             guiChoices = guiChoices,
             guiToggles = guiToggles,
+            quickControlToggles = quickControlToggles,
+            quickControlsVisible = quickControlsVisible,
+            quickControls = quickControls,
             previewChoices = previewChoices,
             previewToggles = previewToggles,
             ghostImageAlpha = ghostImageAlpha,
@@ -1840,7 +1966,23 @@ class CameraScreenBridge(
     fun setPreviewChoice(key: String, value: String) {
         val prefs = PreferenceManager.getDefaultSharedPreferences(activity)
         if (prefs.getString(key, null) == value) return
-        prefs.edit().putString(key, value).apply()
+        val editor = prefs.edit().putString(key, value)
+        // Remember the last non-off mode for the quick-controls strip one-tap toggles.
+        when (key) {
+            PreferenceKeys.HistogramPreferenceKey -> if (value != HISTOGRAM_OFF) {
+                editor.putString(QUICK_HISTOGRAM_LAST_KEY, value)
+            }
+            PreferenceKeys.ZebraStripesPreferenceKey -> if (value != ZEBRA_OFF) {
+                editor.putString(QUICK_ZEBRA_LAST_KEY, value)
+            }
+            PreferenceKeys.FocusPeakingPreferenceKey -> if (value != FOCUS_PEAKING_OFF) {
+                editor.putString(QUICK_FOCUS_PEAKING_LAST_KEY, value)
+            }
+            PreferenceKeys.ShowGridPreferenceKey -> if (value != GRID_NONE) {
+                editor.putString(QUICK_GRID_LAST_KEY, value)
+            }
+        }
+        editor.apply()
         if (key == PreferenceKeys.GhostImagePreferenceKey) {
             activity.getApplicationInterface().getDrawPreview().updateSettings()
             if (value == "preference_ghost_image_selected") {
@@ -2326,9 +2468,87 @@ class CameraScreenBridge(
 
     fun selectGrid(index: Int) {
         if (index !in gridValues.indices) return
+        setPreviewChoice(PreferenceKeys.ShowGridPreferenceKey, gridValues[index])
+    }
+
+    // ----- Main-screen quick-controls strip ----------------------------------------------
+
+    fun setQuickControlsVisible(visible: Boolean) {
+        PreferenceManager.getDefaultSharedPreferences(activity).edit()
+            .putBoolean(QUICK_CONTROLS_VISIBLE_KEY, visible)
+            .apply()
+    }
+
+    fun setQuickControlToggle(key: String, checked: Boolean) {
+        if (key != QUICK_CONTROLS_VISIBLE_KEY && !key.startsWith(QUICK_CONTROL_KEY_PREFIX)) return
+        PreferenceManager.getDefaultSharedPreferences(activity).edit()
+            .putBoolean(key, checked)
+            .apply()
+    }
+
+    private fun lastQuickControlValue(
+        prefs: SharedPreferences,
+        lastKey: String,
+        values: List<String>,
+        offValue: String,
+    ): String {
+        val stored = prefs.getString(lastKey, null)
+        if (stored != null && stored != offValue && stored in values) return stored
+        return values.firstOrNull { it != offValue } ?: offValue
+    }
+
+    private fun toggleQuickOffValue(
+        key: String,
+        offValue: String,
+        values: List<String>,
+        lastKey: String,
+    ) {
         val prefs = PreferenceManager.getDefaultSharedPreferences(activity)
-        prefs.edit().putString(PreferenceKeys.ShowGridPreferenceKey, gridValues[index]).apply()
-        activity.getApplicationInterface().getDrawPreview().updateSettings()
+        val current = prefs.getString(key, offValue) ?: offValue
+        if (current == offValue) {
+            setPreviewChoice(key, lastQuickControlValue(prefs, lastKey, values, offValue))
+        } else {
+            prefs.edit().putString(lastKey, current).apply()
+            setPreviewChoice(key, offValue)
+        }
+    }
+
+    /** One-tap action for a quick-controls strip chip (Timer opens a value picker in the UI). */
+    fun toggleQuickControl(id: String) {
+        when (id) {
+            QUICK_CONTROL_HISTOGRAM -> toggleQuickOffValue(
+                PreferenceKeys.HistogramPreferenceKey, HISTOGRAM_OFF, histogramValues, QUICK_HISTOGRAM_LAST_KEY,
+            )
+            QUICK_CONTROL_GRID -> {
+                val prefs = PreferenceManager.getDefaultSharedPreferences(activity)
+                val current = prefs.getString(PreferenceKeys.ShowGridPreferenceKey, GRID_NONE) ?: GRID_NONE
+                if (current == GRID_NONE) {
+                    setPreviewChoice(
+                        PreferenceKeys.ShowGridPreferenceKey,
+                        lastQuickControlValue(prefs, QUICK_GRID_LAST_KEY, gridValues, GRID_NONE),
+                    )
+                } else {
+                    prefs.edit().putString(QUICK_GRID_LAST_KEY, current).apply()
+                    setPreviewChoice(PreferenceKeys.ShowGridPreferenceKey, GRID_NONE)
+                }
+            }
+            QUICK_CONTROL_AUTO_LEVEL -> toggleAutoStabilise()
+            QUICK_CONTROL_FOCUS_PEAKING -> toggleQuickOffValue(
+                PreferenceKeys.FocusPeakingPreferenceKey, FOCUS_PEAKING_OFF,
+                focusPeakingValues, QUICK_FOCUS_PEAKING_LAST_KEY,
+            )
+            QUICK_CONTROL_ZEBRA_STRIPES -> toggleQuickOffValue(
+                PreferenceKeys.ZebraStripesPreferenceKey, ZEBRA_OFF,
+                zebraStripesValues, QUICK_ZEBRA_LAST_KEY,
+            )
+            QUICK_CONTROL_LOCATION -> {
+                val prefs = PreferenceManager.getDefaultSharedPreferences(activity)
+                setLocationToggle(
+                    PreferenceKeys.LocationPreferenceKey,
+                    !prefs.getBoolean(PreferenceKeys.LocationPreferenceKey, false),
+                )
+            }
+        }
     }
 
     fun setAutoStabilise(enabled: Boolean) {

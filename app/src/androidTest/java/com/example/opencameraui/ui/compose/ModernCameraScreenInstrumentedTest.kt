@@ -71,6 +71,31 @@ class ModernCameraScreenInstrumentedTest {
         }
     }
 
+    private fun waitSelected(tag: String, selected: Boolean) {
+        composeRule.waitUntil(8_000) {
+            composeRule.onAllNodesWithTag(tag).fetchSemanticsNodes().firstOrNull()
+                ?.config?.getOrNull(SemanticsProperties.Selected) == selected
+        }
+    }
+
+    private fun waitDescription(tag: String, expected: String) {
+        composeRule.waitUntil(8_000) {
+            composeRule.onAllNodesWithTag(tag).fetchSemanticsNodes().firstOrNull()
+                ?.config?.getOrNull(SemanticsProperties.ContentDescription)
+                ?.any { it == expected } == true
+        }
+    }
+
+    private fun quickControlPrefKeys(): List<String> = listOf(
+        quickControlEnabledKey(QUICK_CONTROL_HISTOGRAM),
+        quickControlEnabledKey(QUICK_CONTROL_GRID),
+        quickControlEnabledKey(QUICK_CONTROL_TIMER),
+        quickControlEnabledKey(QUICK_CONTROL_AUTO_LEVEL),
+        quickControlEnabledKey(QUICK_CONTROL_FOCUS_PEAKING),
+        quickControlEnabledKey(QUICK_CONTROL_ZEBRA_STRIPES),
+        quickControlEnabledKey(QUICK_CONTROL_LOCATION),
+    )
+
     private fun normalizeState() {
         composeRule.waitUntil(25_000) {
             activity.getPreview()?.getCameraController() != null
@@ -649,6 +674,147 @@ class ModernCameraScreenInstrumentedTest {
                     .selectFormat(CaptureFormat.JPG)
             }
             created.forEach { name -> deleteCapture(name) }
+        }
+    }
+
+    @Test
+    fun quickControlsStripTogglesCollapsesAndCustomizesFromGui() {
+        normalizeState()
+        // Use fresh-install defaults for the quick-controls strip so the assertions are stable.
+        prefs().edit()
+            .remove(QUICK_CONTROLS_VISIBLE_KEY)
+            .putString("preference_histogram", "preference_histogram_off")
+            .putString("preference_grid", "preference_grid_none")
+            .putString("preference_timer", "0")
+            .putBoolean("preference_auto_stabilise", false)
+            .apply()
+        for (key in quickControlPrefKeys()) prefs().edit().remove(key).apply()
+        try {
+            waitNode("quick_controls_strip")
+            waitNode("quick_control_histogram")
+            waitNode("quick_control_grid")
+            waitNode("quick_control_timer")
+            waitNoNode("quick_control_zebra_stripes")
+            waitNoNode("quick_control_location")
+            waitSelected("quick_control_histogram", false)
+            waitSelected("quick_control_timer", false)
+            waitDescription("quick_control_histogram", "Histogram, off")
+
+            // Histogram chip toggles the existing preview preference live and remembers on/off.
+            composeRule.onNodeWithTag("quick_control_histogram").performClick()
+            composeRule.waitUntil(8_000) {
+                prefs().getString("preference_histogram", "preference_histogram_off") != "preference_histogram_off"
+            }
+            waitSelected("quick_control_histogram", true)
+            composeRule.onNodeWithTag("quick_control_histogram").performClick()
+            composeRule.waitUntil(8_000) {
+                prefs().getString("preference_histogram", "preference_histogram_off") == "preference_histogram_off"
+            }
+            waitSelected("quick_control_histogram", false)
+
+            // Grid chip toggles grid on/off; long-press opens the full grid-style picker.
+            composeRule.onNodeWithTag("quick_control_grid").performClick()
+            composeRule.waitUntil(8_000) {
+                prefs().getString("preference_grid", "preference_grid_none") != "preference_grid_none"
+            }
+            waitSelected("quick_control_grid", true)
+            composeRule.onNodeWithTag("quick_control_grid").performClick()
+            composeRule.waitUntil(8_000) {
+                prefs().getString("preference_grid", "preference_grid_none") == "preference_grid_none"
+            }
+            waitSelected("quick_control_grid", false)
+            composeRule.onNodeWithTag("quick_control_grid").performTouchInput { longClick() }
+            waitNode("quick_grid_picker")
+            composeRule.onNodeWithTag("quick_grid_picker_close").performClick()
+            waitNoNode("quick_grid_picker")
+
+            // Timer chip shows its current value and opens the value picker.
+            composeRule.onNodeWithTag("quick_control_timer").performClick()
+            waitNode("quick_timer_picker")
+            composeRule.onNodeWithTag("quick_timer_option_2").performClick()
+            composeRule.waitUntil(8_000) { prefs().getString("preference_timer", "0") == "2" }
+            waitNoNode("quick_timer_picker")
+            waitSelected("quick_control_timer", true)
+            waitDescription("quick_control_timer", "Timer · 2s, tap to change")
+            composeRule.onNodeWithTag("quick_control_timer").performClick()
+            waitNode("quick_timer_picker")
+            composeRule.onNodeWithTag("quick_timer_option_0").performClick()
+            composeRule.waitUntil(8_000) { prefs().getString("preference_timer", "0") == "0" }
+            waitNoNode("quick_timer_picker")
+            waitSelected("quick_control_timer", false)
+
+            // Auto-level chip toggles the shared auto-stabilise preference.
+            if (composeRule.onAllNodesWithTag("quick_control_auto_level").fetchSemanticsNodes().isNotEmpty()) {
+                composeRule.onNodeWithTag("quick_control_auto_level").performClick()
+                composeRule.waitUntil(8_000) {
+                    prefs().getBoolean("preference_auto_stabilise", false)
+                }
+                waitSelected("quick_control_auto_level", true)
+                composeRule.onNodeWithTag("quick_control_auto_level").performClick()
+                composeRule.waitUntil(8_000) {
+                    !prefs().getBoolean("preference_auto_stabilise", true)
+                }
+                waitSelected("quick_control_auto_level", false)
+            }
+
+            // The strip collapses to a compact pill and expands again.
+            composeRule.onNodeWithTag("quick_controls_collapse").performClick()
+            waitNode("quick_controls_expand")
+            waitNoNode("quick_controls_strip")
+            composeRule.waitUntil(8_000) { !prefs().getBoolean(QUICK_CONTROLS_VISIBLE_KEY, true) }
+            composeRule.onNodeWithTag("quick_controls_expand").performClick()
+            waitNode("quick_controls_strip")
+            waitNode("quick_control_histogram")
+            composeRule.waitUntil(8_000) { prefs().getBoolean(QUICK_CONTROLS_VISIBLE_KEY, true) }
+
+            // Customization lives under On-screen GUI > Quick controls and is searchable.
+            composeRule.onNodeWithTag("modern_settings").performClick()
+            waitNode("settings_hub")
+            composeRule.onNodeWithTag("settings_search").performTextInput("histogram shortcut")
+            waitNode("settings_search_result_gui_ocui_quick_control_histogram")
+            composeRule.onNodeWithContentDescription(
+                "Histogram shortcut. Settings › On-screen GUI › QUICK CONTROLS",
+            ).assertExists()
+            composeRule.onNodeWithTag("settings_search_result_gui_ocui_quick_control_histogram")
+                .performScrollTo().performClick()
+            waitNode("settings_gui")
+            composeRule.onNodeWithTag("gui_toggle_ocui_quick_control_histogram")
+                .performScrollTo().assertIsDisplayed()
+            val zebraToggleTag = "gui_toggle_ocui_quick_control_zebra_stripes"
+            if (composeRule.onAllNodesWithTag(zebraToggleTag).fetchSemanticsNodes().isNotEmpty()) {
+                composeRule.onNodeWithTag(zebraToggleTag).performScrollTo().performClick()
+                composeRule.waitUntil(8_000) {
+                    prefs().getBoolean("ocui_quick_control_zebra_stripes", false)
+                }
+                waitSelected(zebraToggleTag, true)
+                composeRule.onNodeWithTag("settings_back").performScrollTo().performClick()
+                waitNoNode("settings_gui")
+                waitNode("settings_hub")
+                composeRule.onNodeWithTag("settings_back").performScrollTo().performClick()
+                waitNoNode("settings_hub")
+                waitNode("quick_control_zebra_stripes")
+                waitSelected("quick_control_zebra_stripes", false)
+            } else {
+                composeRule.onNodeWithTag("settings_back").performScrollTo().performClick()
+                waitNoNode("settings_gui")
+                waitNode("settings_hub")
+                composeRule.onNodeWithTag("settings_back").performScrollTo().performClick()
+                waitNoNode("settings_hub")
+            }
+        } finally {
+            prefs().edit()
+                .remove(QUICK_CONTROLS_VISIBLE_KEY)
+                .remove("ocui_settings_search_history")
+                .remove("ocui_quick_histogram_last")
+                .remove("ocui_quick_grid_last")
+                .remove("ocui_quick_focus_peaking_last")
+                .remove("ocui_quick_zebra_last")
+                .putString("preference_histogram", "preference_histogram_off")
+                .putString("preference_grid", "preference_grid_none")
+                .putString("preference_timer", "0")
+                .putBoolean("preference_auto_stabilise", false)
+                .apply()
+            for (key in quickControlPrefKeys()) prefs().edit().remove(key).apply()
         }
     }
 
