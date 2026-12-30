@@ -164,6 +164,13 @@
     <string name="ocui_settings_privacy_title">Privacy policy</string>
     <string name="ocui_settings_dialog_ok">OK</string>
     <string name="ocui_settings_item_cd">Open %1$s settings</string>
+    <string name="ocui_settings_search_hint">Search settings</string>
+    <string name="ocui_settings_search_clear">Clear search</string>
+    <string name="ocui_settings_search_results">SEARCH RESULTS (%1$d)</string>
+    <string name="ocui_settings_search_no_results">No settings found for \"%1$s\"</string>
+    <string name="ocui_settings_breadcrumb_more_options">Main screen › More options</string>
+    <string name="ocui_settings_breadcrumb_photo_mode">Photo mode</string>
+    <string name="ocui_settings_remote_control_title">Bluetooth LE remote control</string>
 
     <!-- Fork Compose More sheet: brief photo-mode descriptions -->
     <string name="photo_mode_desc_standard">Standard single photo</string>

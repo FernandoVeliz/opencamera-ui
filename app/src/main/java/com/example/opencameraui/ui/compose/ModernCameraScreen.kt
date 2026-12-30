@@ -1,5 +1,6 @@
 package com.example.opencameraui.ui.compose
 
+import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Bitmap
@@ -49,6 +50,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -80,6 +82,7 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -259,6 +262,7 @@ fun ModernCameraScreen(bridge: CameraScreenBridge) {
                     )
                 } else {
                     SettingsHub(
+                        state = current,
                         onOpenCategory = { categoryPage ->
                             sheet = CameraSheet.NONE
                             settingsPage = categoryPage
@@ -266,6 +270,12 @@ fun ModernCameraScreen(bridge: CameraScreenBridge) {
                         onOpenLegacySettings = {
                             sheet = CameraSheet.NONE
                             settingsPage = ComposeSettingsPage.MISC
+                        },
+                        onOpenMoreOptions = {
+                            settingsPage = null
+                            showSettingsHub = false
+                            showPhotoModeHelp = false
+                            sheet = CameraSheet.MORE
                         },
                         onDismiss = {
                             settingsPage = null
@@ -482,17 +492,402 @@ private val settingsAppCategories = listOf(
     SettingsHubCategory(ComposeSettingsPage.LICENCES, R.string.ocui_settings_licences, R.string.ocui_settings_licences_summary, "settings_item_licences"),
 )
 
+private data class SettingsSearchEntry(
+    val id: String,
+    val title: String,
+    val breadcrumb: String,
+    val keywords: String = "",
+    val page: ComposeSettingsPage? = null,
+    val opensMoreOptions: Boolean = false,
+) {
+    fun matches(terms: List<String>): Boolean {
+        val haystack = "$title $breadcrumb $keywords".lowercase(Locale.ROOT)
+        return terms.all { haystack.contains(it) }
+    }
+}
+
+private fun buildSettingsSearchEntries(
+    context: Context,
+    state: CameraScreenState,
+): List<SettingsSearchEntry> {
+    val entries = ArrayList<SettingsSearchEntry>()
+    val settingsRoot = context.getString(R.string.ocui_settings_title)
+    fun breadcrumb(vararg parts: String): String = parts.joinToString(" › ")
+
+    fun addItems(
+        prefix: String,
+        page: ComposeSettingsPage,
+        path: List<String>,
+        items: List<SettingsItem>,
+    ) {
+        var section: String? = null
+        fun fullPath(): String = (if (section != null) path + section else path).joinToString(" › ")
+        for (item in items) {
+            when (item) {
+                is SettingsItem.Section -> section = item.title
+                is SettingsItem.Choice -> {
+                    val choice = item.choice
+                    entries.add(
+                        SettingsSearchEntry(
+                            id = "${prefix}_${choice.key}",
+                            title = choice.title,
+                            breadcrumb = fullPath(),
+                            keywords = choice.entries.joinToString(" "),
+                            page = page,
+                        ),
+                    )
+                }
+                is SettingsItem.Toggle -> {
+                    val toggle = item.toggle
+                    entries.add(
+                        SettingsSearchEntry(
+                            id = "${prefix}_${toggle.key}",
+                            title = toggle.title,
+                            breadcrumb = fullPath(),
+                            keywords = toggle.summary,
+                            page = page,
+                        ),
+                    )
+                }
+                is SettingsItem.Text -> {
+                    val field = item.field
+                    entries.add(
+                        SettingsSearchEntry(
+                            id = "${prefix}_${field.key}",
+                            title = field.title,
+                            breadcrumb = fullPath(),
+                            keywords = "${field.summary} ${field.dialogMessage}",
+                            page = page,
+                        ),
+                    )
+                }
+                is SettingsItem.Stepper -> {
+                    val stepper = item.stepper
+                    entries.add(
+                        SettingsSearchEntry(
+                            id = "${prefix}_${stepper.key}",
+                            title = stepper.title,
+                            breadcrumb = fullPath(),
+                            keywords = stepper.entries.joinToString(" "),
+                            page = page,
+                        ),
+                    )
+                }
+                is SettingsItem.Action -> {
+                    val action = item.action
+                    entries.add(
+                        SettingsSearchEntry(
+                            id = "${prefix}_${action.key}",
+                            title = action.title,
+                            breadcrumb = fullPath(),
+                            keywords = action.summary,
+                            page = page,
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    val photoTitle = context.getString(R.string.ocui_settings_photo)
+    val videoTitle = context.getString(R.string.ocui_settings_video)
+    val controlsTitle = context.getString(R.string.ocui_settings_controls)
+    val previewTitle = context.getString(R.string.ocui_settings_preview)
+    val guiTitle = context.getString(R.string.ocui_settings_gui)
+    val locationTitle = context.getString(R.string.ocui_settings_location)
+    val processingTitle = context.getString(R.string.ocui_settings_processing)
+    val managerTitle = context.getString(R.string.ocui_settings_manager)
+    val licencesTitle = context.getString(R.string.ocui_settings_licences)
+    val miscTitle = context.getString(R.string.ocui_settings_legacy)
+
+    addItems(
+        "photo", ComposeSettingsPage.PHOTO, listOf(settingsRoot, photoTitle), state.photoItems,
+    )
+    addItems(
+        "video", ComposeSettingsPage.VIDEO, listOf(settingsRoot, videoTitle), state.videoItems,
+    )
+    addItems(
+        "controls", ComposeSettingsPage.CONTROLS, listOf(settingsRoot, controlsTitle), state.controlsItems,
+    )
+    addItems(
+        "remote", ComposeSettingsPage.REMOTE_CONTROL,
+        listOf(
+            settingsRoot,
+            controlsTitle,
+            context.getString(R.string.ocui_settings_remote_control_title),
+        ),
+        state.remoteItems,
+    )
+
+    for (choice in state.processingChoices) {
+        entries.add(
+            SettingsSearchEntry(
+                id = "processing_${choice.key}",
+                title = choice.title,
+                breadcrumb = breadcrumb(settingsRoot, processingTitle),
+                keywords = choice.entries.joinToString(" "),
+                page = ComposeSettingsPage.PROCESSING,
+            ),
+        )
+    }
+
+    val guiLayoutTitle = context.getString(R.string.ocui_settings_gui_layout)
+    for (choice in state.guiChoices) {
+        entries.add(
+            SettingsSearchEntry(
+                id = "gui_${choice.key}",
+                title = choice.title,
+                breadcrumb = breadcrumb(settingsRoot, guiTitle, guiLayoutTitle),
+                keywords = choice.entries.joinToString(" "),
+                page = ComposeSettingsPage.GUI,
+            ),
+        )
+    }
+    val guiTogglesTitle = context.getString(R.string.ocui_settings_gui_toggles)
+    for (toggle in state.guiToggles) {
+        entries.add(
+            SettingsSearchEntry(
+                id = "gui_${toggle.key}",
+                title = toggle.title,
+                breadcrumb = breadcrumb(settingsRoot, guiTitle, guiTogglesTitle),
+                keywords = toggle.summary,
+                page = ComposeSettingsPage.GUI,
+            ),
+        )
+    }
+
+    val previewLayoutSection = context.getString(R.string.ocui_settings_preview_section_layout)
+    val previewOverlaysSection = context.getString(R.string.ocui_settings_preview_section_overlays)
+    val previewIndicatorsSection = context.getString(R.string.ocui_settings_preview_section_indicators)
+    val previewLayoutKeys = setOf(
+        PreferenceKeys.PreviewSizePreferenceKey,
+        PreferenceKeys.GhostImagePreferenceKey,
+        PreferenceKeys.FocusAssistPreferenceKey,
+        PreferenceKeys.RotatePreviewPreferenceKey,
+    )
+    for (choice in state.previewChoices) {
+        val section = if (choice.key in previewLayoutKeys) previewLayoutSection else previewOverlaysSection
+        val crumb = breadcrumb(settingsRoot, previewTitle, section)
+        entries.add(
+            SettingsSearchEntry(
+                id = "preview_${choice.key}",
+                title = choice.title,
+                breadcrumb = crumb,
+                keywords = choice.entries.joinToString(" "),
+                page = ComposeSettingsPage.PREVIEW,
+            ),
+        )
+        if (choice.key == PreferenceKeys.GhostImagePreferenceKey) {
+            entries.add(
+                SettingsSearchEntry(
+                    id = "preview_${PreferenceKeys.GhostImageAlphaPreferenceKey}",
+                    title = context.getString(R.string.preference_ghost_image_alpha),
+                    breadcrumb = crumb,
+                    keywords = (5..80 step 5).joinToString(" ") { "$it%" },
+                    page = ComposeSettingsPage.PREVIEW,
+                ),
+            )
+        }
+    }
+    for (toggle in state.previewToggles) {
+        entries.add(
+            SettingsSearchEntry(
+                id = "preview_${toggle.key}",
+                title = toggle.title,
+                breadcrumb = breadcrumb(settingsRoot, previewTitle, previewIndicatorsSection),
+                keywords = toggle.summary,
+                page = ComposeSettingsPage.PREVIEW,
+            ),
+        )
+    }
+
+    for (toggle in state.locationToggles) {
+        entries.add(
+            SettingsSearchEntry(
+                id = "location_${toggle.key}",
+                title = toggle.title,
+                breadcrumb = breadcrumb(settingsRoot, locationTitle),
+                keywords = toggle.summary,
+                page = ComposeSettingsPage.LOCATION,
+            ),
+        )
+    }
+
+    state.cameraApiChoice?.let { choice ->
+        entries.add(
+            SettingsSearchEntry(
+                id = "misc_${choice.key}",
+                title = choice.title,
+                breadcrumb = breadcrumb(settingsRoot, miscTitle),
+                keywords = choice.entries.joinToString(" "),
+                page = ComposeSettingsPage.MISC,
+            ),
+        )
+    }
+    val miscActions = listOf(
+        Triple("online_help", R.string.preference_online_help, R.string.preference_online_help_summary),
+        Triple("privacy_policy", R.string.preference_privacy_policy, R.string.preference_privacy_policy_summary),
+        Triple("about", R.string.preference_about, R.string.preference_about_summary),
+    )
+    for ((id, titleRes, summaryRes) in miscActions) {
+        entries.add(
+            SettingsSearchEntry(
+                id = "misc_$id",
+                title = context.getString(titleRes),
+                breadcrumb = breadcrumb(settingsRoot, miscTitle),
+                keywords = context.getString(summaryRes),
+                page = ComposeSettingsPage.MISC,
+            ),
+        )
+    }
+
+    val managerActions = listOf(
+        Triple("save_settings", R.string.preference_save_settings, R.string.preference_save_settings_summary),
+        Triple("restore_settings", R.string.preference_restore_settings, R.string.preference_restore_settings_summary),
+        Triple("reset_settings", R.string.preference_reset, R.string.preference_reset_summary),
+    )
+    for ((id, titleRes, summaryRes) in managerActions) {
+        entries.add(
+            SettingsSearchEntry(
+                id = "manager_$id",
+                title = context.getString(titleRes),
+                breadcrumb = breadcrumb(settingsRoot, managerTitle),
+                keywords = context.getString(summaryRes),
+                page = ComposeSettingsPage.SETTINGS_MANAGER,
+            ),
+        )
+    }
+
+    val licenceEntries = listOf(
+        Triple("open_camera", R.string.preference_licence_open_camera, R.string.preference_licence_open_camera_text),
+        Triple("androidx", R.string.preference_licence_androidx, R.string.preference_licence_androidx_text),
+        Triple("google_icons", R.string.preference_licence_google_icons, R.string.preference_licence_google_icons_text),
+        Triple("online", R.string.preference_licence_online, R.string.preference_licence_online_text),
+    )
+    for ((id, titleRes, summaryRes) in licenceEntries) {
+        entries.add(
+            SettingsSearchEntry(
+                id = "licences_$id",
+                title = context.getString(titleRes),
+                breadcrumb = breadcrumb(settingsRoot, licencesTitle),
+                keywords = context.getString(summaryRes),
+                page = ComposeSettingsPage.LICENCES,
+            ),
+        )
+    }
+
+    val moreCrumb = context.getString(R.string.ocui_settings_breadcrumb_more_options)
+    fun addMore(id: String, title: String, keywords: String = "", crumb: String = moreCrumb) {
+        entries.add(
+            SettingsSearchEntry(
+                id = "more_$id",
+                title = title,
+                breadcrumb = crumb,
+                keywords = keywords,
+                opensMoreOptions = true,
+            ),
+        )
+    }
+    if (!state.isVideo && state.resolutionEntries.isNotEmpty()) {
+        addMore("resolution", context.getString(R.string.ocui_more_resolution), state.resolutionEntries.joinToString(" "))
+    }
+    if (state.isVideo && state.videoResolutionEntries.isNotEmpty()) {
+        addMore("video_resolution", context.getString(R.string.video_quality), state.videoResolutionEntries.joinToString(" "))
+    }
+    if (!state.isVideo && state.photoModes.isNotEmpty()) {
+        val photoModeCrumb = breadcrumb(
+            moreCrumb,
+            context.getString(R.string.ocui_settings_breadcrumb_photo_mode),
+        )
+        for (option in state.photoModes) {
+            addMore(
+                "photo_mode_${option.prefValue.removePrefix("preference_photo_mode_")}",
+                option.label,
+                "${option.shortLabel} ${option.description}",
+                photoModeCrumb,
+            )
+        }
+    }
+    if (state.whiteBalanceEntries.isNotEmpty()) {
+        addMore("white_balance", context.getString(R.string.white_balance), state.whiteBalanceEntries.joinToString(" "))
+    }
+    if (state.nrModeEntries.isNotEmpty()) {
+        addMore("nr_mode", context.getString(R.string.preference_nr_mode), state.nrModeEntries.joinToString(" "))
+    }
+    addMore("timer", context.getString(R.string.preference_timer), state.timerEntries.joinToString(" "))
+    if (state.focusEntries.isNotEmpty()) {
+        addMore("focus", context.getString(R.string.focus_mode), state.focusEntries.joinToString(" "))
+    }
+    if (!state.isVideo && state.repeatEntries.isNotEmpty()) {
+        addMore("repeat", context.getString(R.string.preference_burst_mode), state.repeatEntries.joinToString(" "))
+    }
+    addMore("grid", context.getString(R.string.preference_grid), state.gridEntries.joinToString(" "))
+    if (state.supportsAutoStabilise) {
+        addMore("auto_level", context.getString(R.string.preference_auto_stabilise))
+    }
+
+    return entries
+}
+
+@Composable
+private fun SettingsSearchResultRow(
+    entry: SettingsSearchEntry,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 8.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(OcRaised)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = "${entry.title}. ${entry.breadcrumb}" }
+            .testTag("settings_search_result_${entry.id}")
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = entry.title,
+                color = OcTextPrimary,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+            )
+            Text(
+                text = entry.breadcrumb,
+                color = OcTextSecondary,
+                fontSize = 11.sp,
+                lineHeight = 15.sp,
+                modifier = Modifier.padding(top = 2.dp),
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = "›",
+            color = OcAccent,
+            fontSize = 18.sp,
+            fontWeight = FontWeight.Bold,
+        )
+    }
+}
+
 /**
  * Compose settings home. Lists every Open Camera preference category and opens its
  * Compose-native screen in place, so all settings stay reachable without legacy fragments.
+ * A search bar filters every Compose settings screen and main-screen More option, showing
+ * breadcrumbs so users learn where each setting lives.
  */
 @Composable
 private fun SettingsHub(
+    state: CameraScreenState,
     onOpenCategory: (ComposeSettingsPage) -> Unit,
     onOpenLegacySettings: () -> Unit,
+    onOpenMoreOptions: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
+    var query by remember { mutableStateOf("") }
     Surface(
         modifier = Modifier
             .fillMaxSize()
@@ -536,28 +931,115 @@ private fun SettingsHub(
                     fontWeight = FontWeight.Bold,
                 )
             }
-            Text(
-                text = context.getString(R.string.ocui_settings_subtitle),
-                color = OcTextSecondary,
-                fontSize = 13.sp,
-                lineHeight = 18.sp,
-                modifier = Modifier.padding(top = 10.dp),
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                placeholder = {
+                    Text(
+                        text = context.getString(R.string.ocui_settings_search_hint),
+                        color = OcTextSecondary,
+                        fontSize = 14.sp,
+                    )
+                },
+                trailingIcon = if (query.isNotEmpty()) {
+                    {
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(CircleShape)
+                                .clickable(role = Role.Button) {
+                                    query = ""
+                                    focusManager.clearFocus()
+                                }
+                                .semantics {
+                                    contentDescription = context.getString(R.string.ocui_settings_search_clear)
+                                }
+                                .testTag("settings_search_clear"),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = "×",
+                                color = OcTextSecondary,
+                                fontSize = 20.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    }
+                } else {
+                    null
+                },
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = OcTextPrimary,
+                    unfocusedTextColor = OcTextPrimary,
+                    focusedContainerColor = OcRaised,
+                    unfocusedContainerColor = OcRaised,
+                    focusedBorderColor = OcAccent,
+                    unfocusedBorderColor = OcStroke,
+                    cursorColor = OcAccent,
+                    focusedPlaceholderColor = OcTextSecondary,
+                    unfocusedPlaceholderColor = OcTextSecondary,
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 10.dp)
+                    .testTag("settings_search"),
             )
-            SettingsSectionHeader(context.getString(R.string.ocui_settings_section_camera))
-            for (category in settingsCameraCategories) {
-                SettingsCategoryRow(category = category, onOpenCategory = onOpenCategory)
+            if (query.isBlank()) {
+                Text(
+                    text = context.getString(R.string.ocui_settings_subtitle),
+                    color = OcTextSecondary,
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp,
+                    modifier = Modifier.padding(top = 10.dp),
+                )
+                SettingsSectionHeader(context.getString(R.string.ocui_settings_section_camera))
+                for (category in settingsCameraCategories) {
+                    SettingsCategoryRow(category = category, onOpenCategory = onOpenCategory)
+                }
+                SettingsSectionHeader(context.getString(R.string.ocui_settings_section_app))
+                for (category in settingsAppCategories) {
+                    SettingsCategoryRow(category = category, onOpenCategory = onOpenCategory)
+                }
+                SettingsSectionHeader(context.getString(R.string.ocui_settings_section_legacy))
+                SettingsHubRow(
+                    title = context.getString(R.string.ocui_settings_legacy),
+                    summary = context.getString(R.string.ocui_settings_legacy_summary),
+                    tag = "settings_item_legacy",
+                    onClick = onOpenLegacySettings,
+                )
+            } else {
+                val trimmed = query.trim()
+                val terms = trimmed.lowercase(Locale.ROOT)
+                    .split(Regex("\\s+"))
+                    .filter { it.isNotEmpty() }
+                val results = buildSettingsSearchEntries(context, state).filter { it.matches(terms) }
+                SettingsSectionHeader(context.getString(R.string.ocui_settings_search_results, results.size))
+                if (results.isEmpty()) {
+                    Text(
+                        text = context.getString(R.string.ocui_settings_search_no_results, trimmed),
+                        color = OcTextSecondary,
+                        fontSize = 13.sp,
+                        lineHeight = 18.sp,
+                        modifier = Modifier.padding(top = 12.dp),
+                    )
+                }
+                for (entry in results) {
+                    SettingsSearchResultRow(
+                        entry = entry,
+                        onClick = {
+                            focusManager.clearFocus()
+                            query = ""
+                            if (entry.opensMoreOptions) {
+                                onOpenMoreOptions()
+                            } else {
+                                entry.page?.let(onOpenCategory)
+                            }
+                        },
+                    )
+                }
             }
-            SettingsSectionHeader(context.getString(R.string.ocui_settings_section_app))
-            for (category in settingsAppCategories) {
-                SettingsCategoryRow(category = category, onOpenCategory = onOpenCategory)
-            }
-            SettingsSectionHeader(context.getString(R.string.ocui_settings_section_legacy))
-            SettingsHubRow(
-                title = context.getString(R.string.ocui_settings_legacy),
-                summary = context.getString(R.string.ocui_settings_legacy_summary),
-                tag = "settings_item_legacy",
-                onClick = onOpenLegacySettings,
-            )
         }
     }
 }
