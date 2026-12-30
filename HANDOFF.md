@@ -1,6 +1,6 @@
 # OpenCam UI — Handoff
 
-_Last updated: 2026-12-29/30 (search history + jump to setting section; branch `feat/settings-search-history-jump`)_
+_Last updated: 2026-12-30 (after PR #41 merge)_
 
 ## Project in one paragraph
 
@@ -21,8 +21,8 @@ OpenCam UI is an independent GPLv3 Android camera app forked from Open Camera `v
 
 ## Current Git state
 
-- `main` is at `eb413715` (`docs: update handoff after PR #39 merge (#40)`), matching `origin/main`. Working branch for search history + jump-to-setting is `feat/settings-search-history-jump` (PR pending at time of writing); working tree has code + docs/test changes.
-- Everything is merged and CI green through PR #40. Recent merged work:
+- `main` is at `fbd442f4` (`feat: search history and jump-to-setting in settings hub (#41)`), matching `origin/main`. Working tree is clean; feature branch deleted.
+- Everything is merged and CI green through PR #41. Recent merged work:
   - PR #17 `8716825d` — photo-mode descriptions/Repeat/Focus/NR steppers/Compose HUD.
   - PR #18 `b5d2c632` — Compose settings hub + `PreferenceSubHostFragment`.
   - PR #20 `fa90543c` — hub Back-to-hub, icon-only flash, background-free stepped sliders with tick/milestone labels, Resolution + White balance steppers in More.
@@ -40,7 +40,8 @@ OpenCam UI is an independent GPLv3 Android camera app forked from Open Camera `v
   - PR #38 `bbdbd667` — update handoff after PR #37 merge.
   - PR #39 `d7eeee7c` — settings hub search bar with breadcrumbed results across all settings screens + main-screen More options; tests + docs.
   - PR #40 `eb413715` — update handoff after PR #39 merge.
-- Latest full verification (2026-12-29/30, Edge 50 Pro, `feat/settings-search-history-jump`): **133 JVM unit tests pass** (100 fork + 28 upstream + 5 `QuickLensZoomTest`), local `assembleDebug`/`assembleDebugAndroidTest` pass, `ModernCameraScreenInstrumentedTest` **4/4 pass**, full fork suite **11/11 pass** (XML `tests="11" failures="0" errors="0"`). New media from the suite (`IMG_20261230_000513.jpg`) was deleted and rescanned; `/sdcard/DCIM/OpenCamera` back at the 278-file baseline; stay-awake 0; device prefs restored (including Grid none / Timer 0, search history key absent), rotation restored to 0/0, app force-stopped. Wireless ADB remained on `192.168.100.10:41365`; the Compose test verified persisted search history/rerun/clear and jump-to `Show a histogram` on Preview.
+  - PR #41 `fbd442f4` — settings search history (recent searches persisted/clearable) + result tap scrolls/highlights target setting section across settings screens and More sheet; tests + docs.
+- Latest full verification (2026-12-29/30, Edge 50 Pro, PR #41 branch): **133 JVM unit tests pass** (100 fork + 28 upstream + 5 `QuickLensZoomTest`), local `assembleDebug`/`assembleDebugAndroidTest` pass, `ModernCameraScreenInstrumentedTest` **4/4 pass**, full fork suite **11/11 pass** (XML `tests="11" failures="0" errors="0"`). New media from the suite (`IMG_20261230_000513.jpg`) was deleted and rescanned; `/sdcard/DCIM/OpenCamera` back at the 278-file baseline; stay-awake 0; device prefs restored (including Grid none / Timer 0, search history key absent), rotation restored to 0/0, app force-stopped. Wireless ADB remained on `192.168.100.10:41365`; the Compose test verified persisted search history/rerun/clear and jump-to `Show a histogram` on Preview.
 
 ## Build / environment
 
@@ -183,7 +184,7 @@ $classes = "com.example.opencameraui.ui.compose.ModernCameraScreenInstrumentedTe
   & $adb -s $env:ANDROID_SERIAL shell "am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/DCIM/OpenCamera/<file>"
   ```
   only for files created by the session; confirm via before/after sorted listing.
-- Device state at handoff (after the 2026-12-29/30 search-history/jump device run): JPG (`preference_raw_no`), Auto shutter + ISO, Pause preview off, Auto-level off, Timer 0, Grid none, default quick lenses, WB auto, show_whats_new true, Camera API Camera2, new Photo/Video/Controls prefs at defaults, search history key absent, rotation accelerometer_rotation 0 / user_rotation 0, stay-awake `false` (`settings get global stay_on_while_plugged_in` → `0`), app force-stopped; installed APK is the `feat/settings-search-history-jump` debug build. Media baseline `/sdcard/DCIM/OpenCamera` = 278 files. Wireless ADB was connected as `192.168.100.10:41365` (port may change on re-enable). Ask the user again before touching the phone.
+- Device state at handoff (after the 2026-12-29/30 search-history/jump device run): JPG (`preference_raw_no`), Auto shutter + ISO, Pause preview off, Auto-level off, Timer 0, Grid none, default quick lenses, WB auto, show_whats_new true, Camera API Camera2, new Photo/Video/Controls prefs at defaults, search history key absent, rotation accelerometer_rotation 0 / user_rotation 0, stay-awake `false` (`settings get global stay_on_while_plugged_in` → `0`), app force-stopped; installed APK is the PR #41 debug build (same code as `main` at `fbd442f4`). Media baseline `/sdcard/DCIM/OpenCamera` = 278 files. Wireless ADB was connected as `192.168.100.10:41365` (port may change on re-enable). Ask the user again before touching the phone.
 
 ## Remaining backlog (priority order)
 
