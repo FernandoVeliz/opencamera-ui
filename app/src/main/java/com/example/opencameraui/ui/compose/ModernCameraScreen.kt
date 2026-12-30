@@ -19,6 +19,9 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -235,6 +238,7 @@ fun ModernCameraScreen(bridge: CameraScreenBridge) {
                         onChoice = { key, value -> bridge.setPreviewChoice(key, value) },
                         onToggle = { key, checked -> bridge.setPreviewToggle(key, checked) },
                         onStepGhostAlpha = { delta -> bridge.stepGhostImageAlpha(delta) },
+                        onSetGhostAlpha = { value -> bridge.setGhostImageAlpha(value) },
                         onBack = { settingsPage = null },
                     )
                 } else if (page == ComposeSettingsPage.LOCATION) {
@@ -391,12 +395,21 @@ fun ModernCameraScreen(bridge: CameraScreenBridge) {
                     state = current,
                     onPhotoMode = { prefValue -> bridge.setPhotoMode(prefValue) },
                     onStepResolution = { delta -> bridge.stepResolution(delta) },
+                    onSelectResolution = { index -> bridge.selectResolution(index) },
+                    onStepVideoResolution = { delta -> bridge.stepVideoResolution(delta) },
+                    onSelectVideoResolution = { index -> bridge.selectVideoResolution(index) },
                     onStepWhiteBalance = { delta -> bridge.stepWhiteBalance(delta) },
+                    onSelectWhiteBalance = { index -> bridge.selectWhiteBalance(index) },
                     onStepTimer = { delta -> bridge.stepTimer(delta) },
+                    onSelectTimer = { index -> bridge.selectTimer(index) },
                     onStepRepeat = { delta -> bridge.stepRepeat(delta) },
+                    onSelectRepeat = { index -> bridge.selectRepeat(index) },
                     onStepFocus = { delta -> bridge.stepFocus(delta) },
+                    onSelectFocus = { index -> bridge.selectFocus(index) },
                     onStepNrMode = { delta -> bridge.stepNrMode(delta) },
+                    onSelectNrMode = { index -> bridge.selectNrMode(index) },
                     onStepGrid = { delta -> bridge.stepGrid(delta) },
+                    onSelectGrid = { index -> bridge.selectGrid(index) },
                     onToggleAutoStabilise = { bridge.toggleAutoStabilise() },
                     onAllSettings = {
                         showPhotoModeHelp = false
@@ -630,6 +643,7 @@ private fun SettingsItemsScreen(
     onToggle: (String, Boolean) -> Unit,
     onText: (String, String) -> Unit,
     onStep: (String, Int) -> Unit,
+    onSelectStep: (String, Int) -> Unit,
     onAction: (String) -> Unit,
     onBack: () -> Unit,
 ) {
@@ -676,6 +690,7 @@ private fun SettingsItemsScreen(
                         stepper = item.stepper,
                         tagPrefix = tagPrefix,
                         onStep = onStep,
+                        onSelectStep = onSelectStep,
                     )
                     is SettingsItem.Action -> SettingsActionRow(
                         title = item.action.title,
@@ -735,17 +750,98 @@ private fun SettingsItemsScreen(
     }
 }
 
+private data class StepperPickerRequest(
+    val tag: String,
+    val title: String,
+    val entries: List<String>,
+    val selectedIndex: Int,
+    val onSelectIndex: (Int) -> Unit,
+)
+
+@Composable
+private fun StepperValuePickerDialog(
+    request: StepperPickerRequest,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    val listState = rememberLazyListState(
+        initialFirstVisibleItemIndex = (request.selectedIndex - 2).coerceAtLeast(0),
+    )
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(request.title) },
+        text = {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 420.dp)
+                    .testTag("${request.tag}_picker"),
+            ) {
+                itemsIndexed(request.entries) { index, entry ->
+                    val selected = index == request.selectedIndex
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 2.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (selected) OcAccent else Color.Transparent)
+                            .clickable(role = Role.RadioButton) {
+                                if (!selected) request.onSelectIndex(index)
+                                onDismiss()
+                            }
+                            .semantics {
+                                contentDescription = "${request.title}: $entry"
+                                this.selected = selected
+                            }
+                            .testTag("${request.tag}_option_$index")
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = entry,
+                            color = if (selected) OcOnAccent else OcTextPrimary,
+                            fontSize = 13.sp,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (selected) {
+                            Text(
+                                text = "✓",
+                                color = OcOnAccent,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.testTag("${request.tag}_picker_close"),
+            ) {
+                Text(context.getString(android.R.string.cancel))
+            }
+        },
+    )
+}
+
 @Composable
 private fun SettingsStepperRow(
     stepper: SettingsStepper,
     tagPrefix: String,
     onStep: (String, Int) -> Unit,
+    onSelectStep: (String, Int) -> Unit,
 ) {
     var index = stepper.values.indexOf(stepper.selectedValue)
     if (index < 0) index = 0
-    val entry = stepper.entries.getOrNull(index) ?: stepper.selectedValue
-    val canPrev = stepper.enabled && index > 0
-    val canNext = stepper.enabled && index < stepper.values.lastIndex
+    val selectedIndex = index
+    val entry = stepper.entries.getOrNull(selectedIndex) ?: stepper.selectedValue
+    val canPrev = stepper.enabled && selectedIndex > 0
+    val canNext = stepper.enabled && selectedIndex < stepper.values.lastIndex
+    var showPicker by remember(stepper.key) { mutableStateOf(false) }
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -759,7 +855,24 @@ private fun SettingsStepperRow(
             canNext = canNext,
             onPrev = { onStep(stepper.key, -1) },
             onNext = { onStep(stepper.key, 1) },
+            onValueClick = if (stepper.enabled) {
+                { showPicker = true }
+            } else {
+                null
+            },
             tag = "${tagPrefix}_step_${stepper.key}",
+        )
+    }
+    if (showPicker && stepper.enabled) {
+        StepperValuePickerDialog(
+            request = StepperPickerRequest(
+                tag = "${tagPrefix}_step_${stepper.key}",
+                title = stepper.title,
+                entries = stepper.entries,
+                selectedIndex = selectedIndex,
+                onSelectIndex = { targetIndex -> onSelectStep(stepper.key, targetIndex) },
+            ),
+            onDismiss = { showPicker = false },
         )
     }
 }
@@ -791,6 +904,7 @@ private fun PhotoSettingsScreen(
         onToggle = { key, checked -> bridge.setPhotoToggle(key, checked) },
         onText = { key, text -> bridge.setPhotoText(key, text) },
         onStep = { key, delta -> bridge.stepPhotoStepper(key, delta) },
+        onSelectStep = { key, index -> bridge.setPhotoStepperIndex(key, index) },
         onAction = {},
         onBack = onBack,
     )
@@ -840,6 +954,7 @@ private fun VideoSettingsScreen(
         onToggle = { key, checked -> bridge.setVideoToggle(key, checked) },
         onText = { _, _ -> },
         onStep = { key, delta -> bridge.stepVideoStepper(key, delta) },
+        onSelectStep = { key, index -> bridge.setVideoStepperIndex(key, index) },
         onAction = {},
         onBack = onBack,
     )
@@ -865,6 +980,7 @@ private fun ControlsSettingsScreen(
         onToggle = { key, checked -> bridge.setControlsToggle(key, checked) },
         onText = { key, text -> bridge.setControlsText(key, text) },
         onStep = { key, delta -> bridge.stepControlsStepper(key, delta) },
+        onSelectStep = { key, index -> bridge.setControlsStepperIndex(key, index) },
         onAction = { key ->
             when (key) {
                 PreferenceKeys.SaveLocationPreferenceKey -> bridge.openSaveLocationPicker()
@@ -924,6 +1040,7 @@ private fun RemoteControlSettingsScreen(
         onToggle = { key, checked -> bridge.setRemoteToggle(key, checked) },
         onText = { _, _ -> },
         onStep = { _, _ -> },
+        onSelectStep = { _, _ -> },
         onAction = { key -> bridge.onRemoteAction(key) },
         onBack = onBack,
     )
@@ -1262,9 +1379,13 @@ private fun PreviewSettingsScreen(
     onChoice: (String, String) -> Unit,
     onToggle: (String, Boolean) -> Unit,
     onStepGhostAlpha: (Int) -> Unit,
+    onSetGhostAlpha: (Int) -> Unit,
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
+    var showAlphaPicker by remember { mutableStateOf(false) }
+    val alphaEntries = remember { (5..80 step 5).map { "$it%" } }
+    val alphaIndex = ((ghostImageAlpha - 5) / 5).coerceIn(0, alphaEntries.lastIndex)
     val layoutKeys = setOf(
         PreferenceKeys.PreviewSizePreferenceKey,
         PreferenceKeys.GhostImagePreferenceKey,
@@ -1333,6 +1454,7 @@ private fun PreviewSettingsScreen(
                         canNext = ghostImageAlpha < 80,
                         onPrev = { onStepGhostAlpha(-1) },
                         onNext = { onStepGhostAlpha(1) },
+                        onValueClick = { showAlphaPicker = true },
                         tag = "preview_ghost_alpha",
                     )
                 }
@@ -1346,6 +1468,18 @@ private fun PreviewSettingsScreen(
                 SettingsToggleRow(toggle = toggle, tagPrefix = "preview", onToggle = onToggle)
             }
         }
+    }
+    if (showAlphaPicker) {
+        StepperValuePickerDialog(
+            request = StepperPickerRequest(
+                tag = "preview_ghost_alpha",
+                title = context.getString(R.string.preference_ghost_image_alpha),
+                entries = alphaEntries,
+                selectedIndex = alphaIndex,
+                onSelectIndex = { index -> onSetGhostAlpha(5 + index * 5) },
+            ),
+            onDismiss = { showAlphaPicker = false },
+        )
     }
 }
 
@@ -2617,18 +2751,45 @@ private fun MoreSheet(
     state: CameraScreenState,
     onPhotoMode: (String) -> Unit,
     onStepResolution: (Int) -> Unit,
+    onSelectResolution: (Int) -> Unit,
+    onStepVideoResolution: (Int) -> Unit,
+    onSelectVideoResolution: (Int) -> Unit,
     onStepWhiteBalance: (Int) -> Unit,
+    onSelectWhiteBalance: (Int) -> Unit,
     onStepTimer: (Int) -> Unit,
+    onSelectTimer: (Int) -> Unit,
     onStepRepeat: (Int) -> Unit,
+    onSelectRepeat: (Int) -> Unit,
     onStepFocus: (Int) -> Unit,
+    onSelectFocus: (Int) -> Unit,
     onStepNrMode: (Int) -> Unit,
+    onSelectNrMode: (Int) -> Unit,
     onStepGrid: (Int) -> Unit,
+    onSelectGrid: (Int) -> Unit,
     onToggleAutoStabilise: () -> Unit,
     onAllSettings: () -> Unit,
     onShowPhotoModeHelp: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
+    var picker by remember { mutableStateOf<StepperPickerRequest?>(null) }
+    fun openPicker(
+        tag: String,
+        title: String,
+        entries: List<String>,
+        selectedIndex: Int,
+        onSelect: (Int) -> Unit,
+    ) {
+        if (entries.isEmpty()) return
+        val clamped = selectedIndex.coerceIn(0, entries.lastIndex)
+        picker = StepperPickerRequest(
+            tag = tag,
+            title = title,
+            entries = entries,
+            selectedIndex = clamped,
+            onSelectIndex = onSelect,
+        )
+    }
     SheetPanel(onDismiss = onDismiss, color = OcMoreSheetSurface) {
         Column(
             modifier = Modifier
@@ -2734,84 +2895,138 @@ private fun MoreSheet(
             }
 
             if (!state.isVideo && state.resolutionEntries.isNotEmpty()) {
+                val label = context.getString(R.string.ocui_more_resolution)
                 MoreStepperRow(
-                    label = context.getString(R.string.ocui_more_resolution),
+                    label = label,
                     value = state.resolutionEntries.getOrNull(state.resolutionIndex).orEmpty(),
                     canPrev = state.resolutionIndex > 0,
                     canNext = state.resolutionIndex < state.resolutionEntries.lastIndex,
                     onPrev = { onStepResolution(-1) },
                     onNext = { onStepResolution(1) },
+                    onValueClick = {
+                        openPicker(
+                            "resolution", label, state.resolutionEntries, state.resolutionIndex, onSelectResolution,
+                        )
+                    },
                     tag = "resolution",
                     modifier = Modifier.padding(top = 8.dp),
                 )
             }
-            if (state.whiteBalanceEntries.isNotEmpty()) {
+            if (state.isVideo && state.videoResolutionEntries.isNotEmpty()) {
+                val label = context.getString(R.string.video_quality)
                 MoreStepperRow(
-                    label = context.getString(R.string.white_balance),
+                    label = label,
+                    value = state.videoResolutionEntries.getOrNull(state.videoResolutionIndex).orEmpty(),
+                    canPrev = state.videoResolutionIndex > 0,
+                    canNext = state.videoResolutionIndex < state.videoResolutionEntries.lastIndex,
+                    onPrev = { onStepVideoResolution(-1) },
+                    onNext = { onStepVideoResolution(1) },
+                    onValueClick = {
+                        openPicker(
+                            "video_resolution", label, state.videoResolutionEntries,
+                            state.videoResolutionIndex, onSelectVideoResolution,
+                        )
+                    },
+                    tag = "video_resolution",
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+            }
+            if (state.whiteBalanceEntries.isNotEmpty()) {
+                val label = context.getString(R.string.white_balance)
+                MoreStepperRow(
+                    label = label,
                     value = state.whiteBalanceEntries.getOrNull(state.whiteBalanceIndex).orEmpty(),
                     canPrev = state.whiteBalanceIndex > 0,
                     canNext = state.whiteBalanceIndex < state.whiteBalanceEntries.lastIndex,
                     onPrev = { onStepWhiteBalance(-1) },
                     onNext = { onStepWhiteBalance(1) },
+                    onValueClick = {
+                        openPicker(
+                            "white_balance", label, state.whiteBalanceEntries,
+                            state.whiteBalanceIndex, onSelectWhiteBalance,
+                        )
+                    },
                     tag = "white_balance",
                     modifier = Modifier.padding(top = 8.dp),
                 )
             }
 
             if (state.nrModeEntries.isNotEmpty()) {
+                val label = context.getString(R.string.preference_nr_mode)
                 MoreStepperRow(
-                    label = context.getString(R.string.preference_nr_mode),
+                    label = label,
                     value = state.nrModeEntries.getOrNull(state.nrModeIndex).orEmpty(),
                     canPrev = state.nrModeIndex > 0,
                     canNext = state.nrModeIndex < state.nrModeEntries.lastIndex,
                     onPrev = { onStepNrMode(-1) },
                     onNext = { onStepNrMode(1) },
+                    onValueClick = {
+                        openPicker(
+                            "nr_mode", label, state.nrModeEntries, state.nrModeIndex, onSelectNrMode,
+                        )
+                    },
                     tag = "nr_mode",
                     modifier = Modifier.padding(top = 8.dp),
                 )
             }
             Spacer(Modifier.height(4.dp))
+            val timerLabel = context.getString(R.string.preference_timer)
             MoreStepperRow(
-                label = context.getString(R.string.preference_timer),
+                label = timerLabel,
                 value = state.timerEntries.getOrNull(state.timerIndex).orEmpty(),
                 canPrev = state.timerIndex > 0,
                 canNext = state.timerIndex < state.timerEntries.lastIndex,
                 onPrev = { onStepTimer(-1) },
                 onNext = { onStepTimer(1) },
+                onValueClick = {
+                    openPicker("timer", timerLabel, state.timerEntries, state.timerIndex, onSelectTimer)
+                },
                 tag = "timer",
                 modifier = Modifier.padding(top = 8.dp),
             )
             if (state.focusEntries.isNotEmpty()) {
+                val label = context.getString(R.string.focus_mode)
                 MoreStepperRow(
-                    label = context.getString(R.string.focus_mode),
+                    label = label,
                     value = state.focusEntries.getOrNull(state.focusIndex).orEmpty(),
                     canPrev = state.focusIndex > 0,
                     canNext = state.focusIndex < state.focusEntries.lastIndex,
                     onPrev = { onStepFocus(-1) },
                     onNext = { onStepFocus(1) },
+                    onValueClick = {
+                        openPicker("focus", label, state.focusEntries, state.focusIndex, onSelectFocus)
+                    },
                     tag = "focus",
                     modifier = Modifier.padding(top = 8.dp),
                 )
             }
             if (!state.isVideo && state.repeatEntries.isNotEmpty()) {
+                val label = context.getString(R.string.preference_burst_mode)
                 MoreStepperRow(
-                    label = context.getString(R.string.preference_burst_mode),
+                    label = label,
                     value = state.repeatEntries.getOrNull(state.repeatIndex).orEmpty(),
                     canPrev = state.repeatIndex > 0,
                     canNext = state.repeatIndex < state.repeatEntries.lastIndex,
                     onPrev = { onStepRepeat(-1) },
                     onNext = { onStepRepeat(1) },
+                    onValueClick = {
+                        openPicker("repeat", label, state.repeatEntries, state.repeatIndex, onSelectRepeat)
+                    },
                     tag = "repeat",
                     modifier = Modifier.padding(top = 8.dp),
                 )
             }
+            val gridLabel = context.getString(R.string.grid)
             MoreStepperRow(
-                label = context.getString(R.string.grid),
+                label = gridLabel,
                 value = state.gridEntries.getOrNull(state.gridIndex).orEmpty(),
                 canPrev = state.gridIndex > 0,
                 canNext = state.gridIndex < state.gridEntries.lastIndex,
                 onPrev = { onStepGrid(-1) },
                 onNext = { onStepGrid(1) },
+                onValueClick = {
+                    openPicker("grid", gridLabel, state.gridEntries, state.gridIndex, onSelectGrid)
+                },
                 tag = "grid",
                 modifier = Modifier.padding(top = 8.dp),
             )
@@ -2901,6 +3116,9 @@ private fun MoreSheet(
             }
         }
     }
+    picker?.let { request ->
+        StepperValuePickerDialog(request = request, onDismiss = { picker = null })
+    }
 }
 
 @Composable
@@ -2911,6 +3129,7 @@ private fun MoreStepperRow(
     canNext: Boolean,
     onPrev: () -> Unit,
     onNext: () -> Unit,
+    onValueClick: (() -> Unit)? = null,
     tag: String,
     modifier: Modifier = Modifier,
 ) {
@@ -2939,7 +3158,13 @@ private fun MoreStepperRow(
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
-                modifier = Modifier.testTag("${tag}_value").padding(horizontal = 6.dp),
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(enabled = onValueClick != null, role = Role.Button) {
+                        onValueClick?.invoke()
+                    }
+                    .testTag("${tag}_value")
+                    .padding(horizontal = 6.dp, vertical = 8.dp),
             )
             StepperButton(
                 symbol = "‹",
