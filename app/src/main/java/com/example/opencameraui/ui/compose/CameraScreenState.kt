@@ -38,7 +38,7 @@ data class ProcessingChoice(
 )
 
 /** One single-choice UI preference shown on the Compose-native On-screen GUI settings screen. */
-data class GuiChoice(
+data class SettingsChoice(
     val key: String,
     val title: String,
     val entries: List<String>,
@@ -47,7 +47,7 @@ data class GuiChoice(
 )
 
 /** One on/off UI preference shown on the Compose-native On-screen GUI settings screen. */
-data class GuiToggle(
+data class SettingsToggle(
     val key: String,
     val title: String,
     val summary: String,
@@ -81,8 +81,11 @@ data class CameraScreenState(
     val whiteBalanceEntries: List<String> = emptyList(),
     val whiteBalanceIndex: Int = 0,
     val processingChoices: List<ProcessingChoice> = emptyList(),
-    val guiChoices: List<GuiChoice> = emptyList(),
-    val guiToggles: List<GuiToggle> = emptyList(),
+    val guiChoices: List<SettingsChoice> = emptyList(),
+    val guiToggles: List<SettingsToggle> = emptyList(),
+    val previewChoices: List<SettingsChoice> = emptyList(),
+    val previewToggles: List<SettingsToggle> = emptyList(),
+    val ghostImageAlpha: Int = 50,
     val timerEntries: List<String> = emptyList(),
     val timerIndex: Int = 0,
     val repeatEntries: List<String> = emptyList(),
@@ -372,14 +375,14 @@ class CameraScreenBridge(
         // Compose-native On-screen GUI category: lists in PreferenceSubGUI order with the same
         // capability gating.
         val guiChoices = listOf(
-            GuiChoice(
+            SettingsChoice(
                 key = PreferenceKeys.UIPlacementPreferenceKey,
                 title = context.getString(R.string.preference_ui_placement),
                 entries = uiPlacementEntries,
                 values = uiPlacementValues,
                 selectedValue = sharedPrefs.getString(PreferenceKeys.UIPlacementPreferenceKey, "ui_top") ?: "ui_top",
             ),
-            GuiChoice(
+            SettingsChoice(
                 key = PreferenceKeys.ImmersiveModePreferenceKey,
                 title = context.getString(R.string.preference_immersive_mode),
                 entries = immersiveEntries,
@@ -387,14 +390,14 @@ class CameraScreenBridge(
                 selectedValue = sharedPrefs.getString(PreferenceKeys.ImmersiveModePreferenceKey, "immersive_mode_off") ?: "immersive_mode_off",
             ),
         )
-        fun guiToggle(key: String, titleRes: Int, summaryRes: Int, defaultValue: Boolean): GuiToggle =
-            GuiToggle(
+        fun guiToggle(key: String, titleRes: Int, summaryRes: Int, defaultValue: Boolean): SettingsToggle =
+            SettingsToggle(
                 key = key,
                 title = context.getString(titleRes),
                 summary = context.getString(summaryRes),
                 checked = sharedPrefs.getBoolean(key, defaultValue),
             )
-        val guiToggles = ArrayList<GuiToggle>()
+        val guiToggles = ArrayList<SettingsToggle>()
         val showFaceDetectionToggle = preview.supportsFaceDetection() ||
             (!cameraReady && sharedPrefs.getBoolean(PreferenceKeys.ShowFaceDetectionPreferenceKey, false))
         if (showFaceDetectionToggle) {
@@ -434,6 +437,63 @@ class CameraScreenBridge(
         }
         guiToggles.add(guiToggle(PreferenceKeys.KeepDisplayOnPreferenceKey, R.string.preference_keep_display_on, R.string.preference_keep_display_on_summary, true))
         guiToggles.add(guiToggle(PreferenceKeys.MaxBrightnessPreferenceKey, R.string.preference_max_brightness, R.string.preference_max_brightness_summary, false))
+        // Compose-native Camera preview settings category.
+        fun previewChoice(key: String, titleRes: Int, entriesRes: Int, valuesRes: Int, default: String): SettingsChoice =
+            SettingsChoice(
+                key = key,
+                title = context.getString(titleRes),
+                entries = activity.resources.getStringArray(entriesRes).toList(),
+                values = activity.resources.getStringArray(valuesRes).toList(),
+                selectedValue = sharedPrefs.getString(key, default) ?: default,
+            )
+        fun previewToggle(key: String, titleRes: Int, summaryRes: Int, defaultValue: Boolean): SettingsToggle =
+            SettingsToggle(
+                key = key,
+                title = context.getString(titleRes),
+                summary = context.getString(summaryRes),
+                checked = sharedPrefs.getBoolean(key, defaultValue),
+            )
+        val useCamera2 = preview.usingCamera2API()
+        val previewBitmaps = activity.supportsPreviewBitmaps()
+        val previewChoices = ArrayList<SettingsChoice>()
+        previewChoices.add(previewChoice(PreferenceKeys.PreviewSizePreferenceKey, R.string.preference_preview_size, R.array.preference_preview_size_entries, R.array.preference_preview_size_values, "preference_preview_size_wysiwyg"))
+        previewChoices.add(previewChoice(PreferenceKeys.GhostImagePreferenceKey, R.string.preference_ghost_image, R.array.preference_ghost_image_entries, R.array.preference_ghost_image_values, "preference_ghost_image_off"))
+        if (useCamera2) {
+            previewChoices.add(previewChoice(PreferenceKeys.FocusAssistPreferenceKey, R.string.preference_focus_assist, R.array.preference_focus_assist_entries, R.array.preference_focus_assist_values, "0"))
+        }
+        previewChoices.add(previewChoice(PreferenceKeys.ShowAngleHighlightColorPreferenceKey, R.string.preference_angle_highlight_color, R.array.preference_angle_highlight_color_entries, R.array.preference_angle_highlight_color_values, "#14e715"))
+        if (previewBitmaps) {
+            previewChoices.add(previewChoice(PreferenceKeys.HistogramPreferenceKey, R.string.preference_histogram, R.array.preference_histogram_entries, R.array.preference_histogram_values, "preference_histogram_off"))
+            previewChoices.add(previewChoice(PreferenceKeys.ZebraStripesPreferenceKey, R.string.preference_zebra_stripes, R.array.preference_zebra_stripes_entries, R.array.preference_zebra_stripes_values, "0"))
+            previewChoices.add(previewChoice(PreferenceKeys.ZebraStripesForegroundColorPreferenceKey, R.string.preference_zebra_stripes_foreground_color, R.array.preference_zebra_stripes_foreground_color_entries, R.array.preference_zebra_stripes_foreground_color_values, "#ff000000"))
+            previewChoices.add(previewChoice(PreferenceKeys.ZebraStripesBackgroundColorPreferenceKey, R.string.preference_zebra_stripes_background_color, R.array.preference_zebra_stripes_background_color_entries, R.array.preference_zebra_stripes_background_color_values, "#ffffffff"))
+            previewChoices.add(previewChoice(PreferenceKeys.FocusPeakingPreferenceKey, R.string.preference_focus_peaking, R.array.preference_focus_peaking_entries, R.array.preference_focus_peaking_values, "preference_focus_peaking_off"))
+            previewChoices.add(previewChoice(PreferenceKeys.FocusPeakingColorPreferenceKey, R.string.preference_focus_peaking_color, R.array.preference_angle_highlight_color_entries, R.array.preference_angle_highlight_color_values, "#ffffff"))
+        }
+        previewChoices.add(SettingsChoice(PreferenceKeys.ShowGridPreferenceKey, context.getString(R.string.preference_grid), gridEntries, gridValues, sharedPrefs.getString(PreferenceKeys.ShowGridPreferenceKey, "preference_grid_none") ?: "preference_grid_none"))
+        previewChoices.add(previewChoice(PreferenceKeys.ShowCropGuidePreferenceKey, R.string.preference_crop_guide, R.array.preference_crop_guide_entries, R.array.preference_crop_guide_values, "crop_guide_none"))
+        previewChoices.add(previewChoice(PreferenceKeys.RotatePreviewPreferenceKey, R.string.preference_rotate_preview, R.array.preference_rotate_preview_entries, R.array.preference_rotate_preview_values, "0"))
+        val previewToggles = ArrayList<SettingsToggle>()
+        previewToggles.add(previewToggle(PreferenceKeys.ShowZoomPreferenceKey, R.string.preference_show_zoom, R.string.preference_show_zoom_summary, true))
+        previewToggles.add(previewToggle(PreferenceKeys.ShowAnglePreferenceKey, R.string.preference_show_angle, R.string.preference_show_angle_summary, false))
+        previewToggles.add(previewToggle(PreferenceKeys.ShowAngleLinePreferenceKey, R.string.preference_show_angle_line, R.string.preference_show_angle_line_summary, false))
+        previewToggles.add(previewToggle(PreferenceKeys.ShowPitchLinesPreferenceKey, R.string.preference_show_pitch_lines, R.string.preference_show_pitch_lines_summary, false))
+        previewToggles.add(previewToggle(PreferenceKeys.ShowGeoDirectionPreferenceKey, R.string.preference_show_geo_direction, R.string.preference_show_geo_direction_summary, false))
+        previewToggles.add(previewToggle(PreferenceKeys.ShowGeoDirectionLinesPreferenceKey, R.string.preference_show_geo_direction_lines, R.string.preference_show_geo_direction_lines_summary, false))
+        previewToggles.add(previewToggle(PreferenceKeys.ShowBatteryPreferenceKey, R.string.preference_show_battery, R.string.preference_show_battery_summary, true))
+        previewToggles.add(previewToggle(PreferenceKeys.ShowTimePreferenceKey, R.string.preference_show_time, R.string.preference_show_time_summary, true))
+        if (activity.isMultiCam()) {
+            previewToggles.add(previewToggle(PreferenceKeys.ShowCameraIDPreferenceKey, R.string.preference_show_camera_id, R.string.preference_show_camera_id_summary, true))
+        }
+        previewToggles.add(previewToggle(PreferenceKeys.ShowFreeMemoryPreferenceKey, R.string.preference_free_memory, R.string.preference_free_memory_summary, true))
+        if (useCamera2) {
+            previewToggles.add(previewToggle(PreferenceKeys.ShowISOPreferenceKey, R.string.preference_show_iso, R.string.preference_show_iso_summary, true))
+        }
+        previewToggles.add(previewToggle(PreferenceKeys.ShowVideoMaxAmpPreferenceKey, R.string.preference_show_video_max_amp, R.string.preference_show_video_max_amp_summary, false))
+        previewToggles.add(previewToggle(PreferenceKeys.ThumbnailAnimationPreferenceKey, R.string.preference_thumbnail_animation, R.string.preference_thumbnail_animation_summary, true))
+        previewToggles.add(previewToggle(PreferenceKeys.TakePhotoBorderPreferenceKey, R.string.preference_take_photo_border, R.string.preference_take_photo_border_summary, true))
+        val ghostImageAlpha = (sharedPrefs.getString(PreferenceKeys.GhostImageAlphaPreferenceKey, "50") ?: "50")
+            .toIntOrNull()?.coerceIn(5, 80) ?: 50
         val timerPref = sharedPrefs.getString(PreferenceKeys.TimerPreferenceKey, "0") ?: "0"
         val timerIndex = timerValues.indexOf(timerPref).coerceAtLeast(0)
         val repeatPref = sharedPrefs.getString(PreferenceKeys.RepeatModePreferenceKey, "1") ?: "1"
@@ -478,6 +538,9 @@ class CameraScreenBridge(
             processingChoices = processingChoices,
             guiChoices = guiChoices,
             guiToggles = guiToggles,
+            previewChoices = previewChoices,
+            previewToggles = previewToggles,
+            ghostImageAlpha = ghostImageAlpha,
             timerEntries = timerEntries,
             timerIndex = timerIndex,
             repeatEntries = repeatEntries,
@@ -640,17 +703,70 @@ class CameraScreenBridge(
 
     // ----- Compose-native On-screen GUI settings ------------------------------------------
 
-    fun setGuiChoice(key: String, value: String) {
+    fun setSettingsChoice(key: String, value: String) {
         val prefs = PreferenceManager.getDefaultSharedPreferences(activity)
         if (prefs.getString(key, null) == value) return
         prefs.edit().putString(key, value).apply()
         applyGuiPreferenceChange(key)
     }
 
-    fun setGuiToggle(key: String, checked: Boolean) {
+    fun setSettingsToggle(key: String, checked: Boolean) {
         val prefs = PreferenceManager.getDefaultSharedPreferences(activity)
         prefs.edit().putBoolean(key, checked).apply()
         applyGuiPreferenceChange(key)
+    }
+
+    // ----- Compose-native Camera preview settings ------------------------------------------
+
+    fun setPreviewChoice(key: String, value: String) {
+        val prefs = PreferenceManager.getDefaultSharedPreferences(activity)
+        if (prefs.getString(key, null) == value) return
+        prefs.edit().putString(key, value).apply()
+        if (key == PreferenceKeys.GhostImagePreferenceKey) {
+            activity.getApplicationInterface().getDrawPreview().updateSettings()
+            if (value == "preference_ghost_image_selected") {
+                activity.openGhostImageChooserDialogSAF(true)
+            }
+            return
+        }
+        applyPreviewPreferenceChange(key)
+    }
+
+    fun setPreviewToggle(key: String, checked: Boolean) {
+        val prefs = PreferenceManager.getDefaultSharedPreferences(activity)
+        prefs.edit().putBoolean(key, checked).apply()
+        applyPreviewPreferenceChange(key)
+    }
+
+    fun stepGhostImageAlpha(delta: Int) {
+        val prefs = PreferenceManager.getDefaultSharedPreferences(activity)
+        val current = (prefs.getString(PreferenceKeys.GhostImageAlphaPreferenceKey, "50") ?: "50")
+            .toIntOrNull() ?: 50
+        val next = (current + delta * 5).coerceIn(5, 80)
+        if (next == current) return
+        prefs.edit().putString(PreferenceKeys.GhostImageAlphaPreferenceKey, next.toString()).apply()
+        activity.getApplicationInterface().getDrawPreview().updateSettings()
+    }
+
+    private fun applyPreviewPreferenceChange(key: String) {
+        when (key) {
+            PreferenceKeys.PreviewSizePreferenceKey -> {
+                // Preview size requires the camera/preview to be reconfigured.
+                activity.updateForSettings(true, "", true, false)
+                activity.getApplicationInterface().getDrawPreview().updateSettings()
+            }
+            PreferenceKeys.RotatePreviewPreferenceKey -> {
+                activity.getPreview().setCameraDisplayOrientation()
+                activity.getMainUI().layoutUI()
+                activity.getApplicationInterface().getDrawPreview().updateSettings()
+            }
+            PreferenceKeys.ShowGeoDirectionPreferenceKey,
+            PreferenceKeys.ShowGeoDirectionLinesPreferenceKey -> {
+                activity.getApplicationInterface().getDrawPreview().updateSettings()
+                activity.updateForSettings(false, "", true, false)
+            }
+            else -> activity.getApplicationInterface().getDrawPreview().updateSettings()
+        }
     }
 
     private fun applyGuiPreferenceChange(key: String) {

@@ -326,6 +326,15 @@ class ModernCameraScreenInstrumentedTest {
         waitNoNode("settings_gui")
         waitNode("settings_hub")
 
+        // Camera preview is Compose-native too: open it, check a few controls, Back to hub.
+        composeRule.onNodeWithTag("settings_item_preview").performScrollTo().performClick()
+        waitNode("settings_preview")
+        composeRule.onNodeWithTag("preview_ghost_alpha_next").performScrollTo().assertExists()
+        composeRule.onNodeWithTag("preview_toggle_preference_thumbnail_animation").performScrollTo().assertExists()
+        composeRule.onNodeWithTag("settings_back").performScrollTo().performClick()
+        waitNoNode("settings_preview")
+        waitNode("settings_hub")
+
         // Back inside the hub returns to the camera without opening any legacy screen.
         composeRule.onNodeWithTag("settings_back").performScrollTo().performClick()
         waitNoNode("settings_hub")
