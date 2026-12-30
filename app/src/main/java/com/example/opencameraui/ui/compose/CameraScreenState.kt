@@ -36,6 +36,23 @@ data class ProcessingChoice(
     val selectedValue: String,
 )
 
+/** One single-choice UI preference shown on the Compose-native On-screen GUI settings screen. */
+data class GuiChoice(
+    val key: String,
+    val title: String,
+    val entries: List<String>,
+    val values: List<String>,
+    val selectedValue: String,
+)
+
+/** One on/off UI preference shown on the Compose-native On-screen GUI settings screen. */
+data class GuiToggle(
+    val key: String,
+    val title: String,
+    val summary: String,
+    val checked: Boolean,
+)
+
 /** Immutable state polled from the camera engine for the modern Compose camera screen. */
 data class CameraScreenState(
     val ready: Boolean = false,
@@ -63,6 +80,8 @@ data class CameraScreenState(
     val whiteBalanceEntries: List<String> = emptyList(),
     val whiteBalanceIndex: Int = 0,
     val processingChoices: List<ProcessingChoice> = emptyList(),
+    val guiChoices: List<GuiChoice> = emptyList(),
+    val guiToggles: List<GuiToggle> = emptyList(),
     val timerEntries: List<String> = emptyList(),
     val timerIndex: Int = 0,
     val repeatEntries: List<String> = emptyList(),
@@ -104,6 +123,10 @@ class CameraScreenBridge(
     private val allFocusEntries = activity.resources.getStringArray(R.array.focus_mode_entries).toList()
     private val nrModeEntries = activity.resources.getStringArray(R.array.preference_nr_mode_entries).toList()
     private val nrModeValues = activity.resources.getStringArray(R.array.preference_nr_mode_values).toList()
+    private val uiPlacementEntries = activity.resources.getStringArray(R.array.preference_ui_placement_entries).toList()
+    private val uiPlacementValues = activity.resources.getStringArray(R.array.preference_ui_placement_values).toList()
+    private val immersiveEntries = activity.resources.getStringArray(R.array.preference_immersive_mode_entries).toList()
+    private val immersiveValues = activity.resources.getStringArray(R.array.preference_immersive_mode_values).toList()
 
     // Resolution stepper: keep the last known size list so the row does not disappear while the
     // camera controller is briefly null during reconfiguration. The delayed settings update
@@ -343,6 +366,71 @@ class CameraScreenBridge(
                 CameraController.NOISE_REDUCTION_MODE_DEFAULT, cachedNoiseReductionModes,
             ) { mainUI.getEntryForNoiseReductionMode(it) },
         )
+        // Compose-native On-screen GUI category: lists in PreferenceSubGUI order with the same
+        // capability gating.
+        val guiChoices = listOf(
+            GuiChoice(
+                key = PreferenceKeys.UIPlacementPreferenceKey,
+                title = context.getString(R.string.preference_ui_placement),
+                entries = uiPlacementEntries,
+                values = uiPlacementValues,
+                selectedValue = sharedPrefs.getString(PreferenceKeys.UIPlacementPreferenceKey, "ui_top") ?: "ui_top",
+            ),
+            GuiChoice(
+                key = PreferenceKeys.ImmersiveModePreferenceKey,
+                title = context.getString(R.string.preference_immersive_mode),
+                entries = immersiveEntries,
+                values = immersiveValues,
+                selectedValue = sharedPrefs.getString(PreferenceKeys.ImmersiveModePreferenceKey, "immersive_mode_off") ?: "immersive_mode_off",
+            ),
+        )
+        fun guiToggle(key: String, titleRes: Int, summaryRes: Int, defaultValue: Boolean): GuiToggle =
+            GuiToggle(
+                key = key,
+                title = context.getString(titleRes),
+                summary = context.getString(summaryRes),
+                checked = sharedPrefs.getBoolean(key, defaultValue),
+            )
+        val guiToggles = ArrayList<GuiToggle>()
+        val showFaceDetectionToggle = preview.supportsFaceDetection() ||
+            (!cameraReady && sharedPrefs.getBoolean(PreferenceKeys.ShowFaceDetectionPreferenceKey, false))
+        if (showFaceDetectionToggle) {
+            guiToggles.add(guiToggle(PreferenceKeys.ShowFaceDetectionPreferenceKey, R.string.preference_show_face_detection, R.string.preference_show_face_detection_summary, false))
+        }
+        if (preview.supportsFlash()) {
+            guiToggles.add(guiToggle(PreferenceKeys.ShowCycleFlashPreferenceKey, R.string.preference_show_cycle_flash, R.string.preference_show_cycle_flash_summary, false))
+        }
+        if (activity.supportsPreviewBitmaps()) {
+            guiToggles.add(guiToggle(PreferenceKeys.ShowFocusPeakingPreferenceKey, R.string.preference_show_focus_peaking, R.string.preference_show_focus_peaking_summary, false))
+        }
+        if (activity.supportsAutoStabilise()) {
+            guiToggles.add(guiToggle(PreferenceKeys.ShowAutoLevelPreferenceKey, R.string.preference_show_auto_level, R.string.preference_show_auto_level_summary, false))
+        }
+        guiToggles.add(guiToggle(PreferenceKeys.ShowStampPreferenceKey, R.string.preference_show_stamp, R.string.preference_show_stamp_summary, false))
+        guiToggles.add(guiToggle(PreferenceKeys.ShowTextStampPreferenceKey, R.string.preference_show_textstamp, R.string.preference_show_textstamp_summary, false))
+        guiToggles.add(guiToggle(PreferenceKeys.ShowStoreLocationPreferenceKey, R.string.preference_show_store_location, R.string.preference_show_store_location_summary, false))
+        if (preview.supportsRaw()) {
+            guiToggles.add(guiToggle(PreferenceKeys.ShowCycleRawPreferenceKey, R.string.preference_show_cycle_raw, R.string.preference_show_cycle_raw_summary, false))
+        }
+        if (preview.supportsWhiteBalanceLock()) {
+            guiToggles.add(guiToggle(PreferenceKeys.ShowWhiteBalanceLockPreferenceKey, R.string.preference_show_white_balance_lock, R.string.preference_show_white_balance_lock_summary, false))
+        }
+        if (preview.supportsExposureLock()) {
+            guiToggles.add(guiToggle(PreferenceKeys.ShowExposureLockPreferenceKey, R.string.preference_show_exposure_lock, R.string.preference_show_exposure_lock_summary, true))
+        }
+        guiToggles.add(guiToggle(PreferenceKeys.ShowCycleLockOrientationPreferenceKey, R.string.preference_show_cycle_lock_orientation, R.string.preference_show_cycle_lock_orientation_summary, false))
+        if (activity.supportsPreShots()) {
+            guiToggles.add(guiToggle(PreferenceKeys.ShowPreviewShotsPreferenceKey, R.string.preference_show_preview_shots, R.string.preference_show_preview_shots_summary, false))
+        }
+        guiToggles.add(guiToggle(PreferenceKeys.ShowZoomSliderControlsPreferenceKey, R.string.preference_show_zoom_slider_controls, R.string.preference_show_zoom_slider_controls_summary, true))
+        guiToggles.add(guiToggle(PreferenceKeys.ShowTakePhotoPreferenceKey, R.string.preference_show_take_photo, R.string.preference_show_take_photo_summary, true))
+        guiToggles.add(guiToggle(PreferenceKeys.ShowToastsPreferenceKey, R.string.preference_show_toasts, R.string.preference_show_toasts_summary, true))
+        guiToggles.add(guiToggle(PreferenceKeys.ShowWhatsNewPreferenceKey, R.string.preference_show_whats_new, R.string.preference_show_whats_new_summary, true))
+        if (activity.isMultiCam() || preview.hasPhysicalCameras()) {
+            guiToggles.add(guiToggle(PreferenceKeys.MultiCamButtonPreferenceKey, R.string.preference_multi_cam_button, R.string.preference_multi_cam_button_summary, true))
+        }
+        guiToggles.add(guiToggle(PreferenceKeys.KeepDisplayOnPreferenceKey, R.string.preference_keep_display_on, R.string.preference_keep_display_on_summary, true))
+        guiToggles.add(guiToggle(PreferenceKeys.MaxBrightnessPreferenceKey, R.string.preference_max_brightness, R.string.preference_max_brightness_summary, false))
         val timerPref = sharedPrefs.getString(PreferenceKeys.TimerPreferenceKey, "0") ?: "0"
         val timerIndex = timerValues.indexOf(timerPref).coerceAtLeast(0)
         val repeatPref = sharedPrefs.getString(PreferenceKeys.RepeatModePreferenceKey, "1") ?: "1"
@@ -385,6 +473,8 @@ class CameraScreenBridge(
             whiteBalanceEntries = whiteBalanceLabels,
             whiteBalanceIndex = whiteBalanceIndex,
             processingChoices = processingChoices,
+            guiChoices = guiChoices,
+            guiToggles = guiToggles,
             timerEntries = timerEntries,
             timerIndex = timerIndex,
             repeatEntries = repeatEntries,
@@ -543,6 +633,40 @@ class CameraScreenBridge(
         prefs.edit().putString(key, value).apply()
         // Processing preferences reconfigure the camera driver; keep the Compose settings screen open.
         activity.updateForSettings(true, "", true, false)
+    }
+
+    // ----- Compose-native On-screen GUI settings ------------------------------------------
+
+    fun setGuiChoice(key: String, value: String) {
+        val prefs = PreferenceManager.getDefaultSharedPreferences(activity)
+        if (prefs.getString(key, null) == value) return
+        prefs.edit().putString(key, value).apply()
+        applyGuiPreferenceChange(key)
+    }
+
+    fun setGuiToggle(key: String, checked: Boolean) {
+        val prefs = PreferenceManager.getDefaultSharedPreferences(activity)
+        prefs.edit().putBoolean(key, checked).apply()
+        applyGuiPreferenceChange(key)
+    }
+
+    private fun applyGuiPreferenceChange(key: String) {
+        when (key) {
+            PreferenceKeys.KeepDisplayOnPreferenceKey,
+            PreferenceKeys.MaxBrightnessPreferenceKey -> activity.applyGuiWindowPreferences()
+            PreferenceKeys.ImmersiveModePreferenceKey -> {
+                activity.applyGuiWindowPreferences()
+                activity.getApplicationInterface().getDrawPreview().updateSettings()
+            }
+            else -> {
+                // Mirrors the legacy settings close path for UI-only preferences: refresh the
+                // on-screen icon state, legacy layout and cached preview settings without
+                // reopening the camera.
+                activity.getMainUI().getOnScreenIcons().updateOnScreenIcons()
+                activity.getMainUI().layoutUI()
+                activity.getApplicationInterface().getDrawPreview().updateSettings()
+            }
+        }
     }
 
     fun stepWhiteBalance(delta: Int) {
