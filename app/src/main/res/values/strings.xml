@@ -112,6 +112,10 @@
     <string name="ocui_more_title">More options</string>
     <string name="ocui_more_subtitle">Quick camera controls. Open All settings for every Open Camera option.</string>
     <string name="ocui_more_photo_mode">PHOTO MODE</string>
+    <string name="ocui_more_resolution">Resolution</string>
+    <string name="ocui_more_photo_mode_help_cd">Explain photo modes</string>
+    <string name="ocui_photo_mode_help_title">Photo modes</string>
+    <string name="ocui_photo_mode_help_subtitle">What each photo mode does. Pick a mode in the More sheet.</string>
     <string name="ocui_more_all_settings">All settings…</string>
     <string name="ocui_more_prev">Previous %1$s</string>
     <string name="ocui_more_next">Next %1$s</string>

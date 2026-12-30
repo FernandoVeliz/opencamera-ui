@@ -738,12 +738,12 @@ public class MyPreferenceFragment extends PreferenceFragment implements OnShared
 
         setupDependencies();
 
-        if( Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA ) {
-            // handle on back behaviour - workaround for not yet using AndroidX Fragments
-            preferenceFragmentOnBackPressedCallback = new PreferenceFragmentOnBackPressedCallback(true);
-            MainActivity main_activity = (MainActivity)MyPreferenceFragment.this.getActivity();
-            main_activity.getOnBackPressedDispatcher().addCallback(main_activity, preferenceFragmentOnBackPressedCallback);
-        }
+        // Fork: handle Back on all API levels (upstream only enabled this for BAKLAVA). Without an
+        // enabled callback, the Compose settings hub's BackHandler underneath consumed the first
+        // Back gesture on older Android versions instead of popping this legacy settings fragment.
+        preferenceFragmentOnBackPressedCallback = new PreferenceFragmentOnBackPressedCallback(true);
+        MainActivity main_activity = (MainActivity)MyPreferenceFragment.this.getActivity();
+        main_activity.getOnBackPressedDispatcher().addCallback(main_activity, preferenceFragmentOnBackPressedCallback);
     }
 
     private PreferenceFragmentOnBackPressedCallback preferenceFragmentOnBackPressedCallback;
