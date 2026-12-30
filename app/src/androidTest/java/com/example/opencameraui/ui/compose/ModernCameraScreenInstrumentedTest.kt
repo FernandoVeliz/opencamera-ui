@@ -335,6 +335,15 @@ class ModernCameraScreenInstrumentedTest {
         waitNoNode("settings_preview")
         waitNode("settings_hub")
 
+        // Location is Compose-native too: open it, check its toggle rows, Back to hub.
+        composeRule.onNodeWithTag("settings_item_location").performScrollTo().performClick()
+        waitNode("settings_location")
+        composeRule.onNodeWithTag("location_toggle_preference_location").assertExists()
+        composeRule.onNodeWithTag("location_toggle_preference_require_location").assertExists()
+        composeRule.onNodeWithTag("settings_back").performScrollTo().performClick()
+        waitNoNode("settings_location")
+        waitNode("settings_hub")
+
         // Back inside the hub returns to the camera without opening any legacy screen.
         composeRule.onNodeWithTag("settings_back").performScrollTo().performClick()
         waitNoNode("settings_hub")
