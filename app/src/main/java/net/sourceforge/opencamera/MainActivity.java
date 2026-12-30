@@ -4750,7 +4750,7 @@ public class MainActivity extends AppCompatActivity implements PreferenceFragmen
     /** Opens the Storage Access Framework dialog to select a file for ghost image.
      * @param from_preferences Whether called from the Preferences
      */
-    void openGhostImageChooserDialogSAF(boolean from_preferences) {
+    public void openGhostImageChooserDialogSAF(boolean from_preferences) {
         if( MyDebug.LOG )
             Log.d(TAG, "openGhostImageChooserDialogSAF: " + from_preferences);
         this.saf_dialog_from_preferences = from_preferences;
@@ -4922,6 +4922,9 @@ public class MainActivity extends AppCompatActivity implements PreferenceFragmen
                     setWindowFlagsForCamera();
                     showPreview(true);
                 }
+                // Fork: refresh DrawPreview cached ghost-image settings immediately (the Compose
+                // Preview settings screen stays open while the SAF picker is shown).
+                applicationInterface.getDrawPreview().updateSettings();
                 break;
             case CHOOSE_LOAD_SETTINGS_SAF_CODE:
                 if( resultCode == RESULT_OK && resultData != null ) {

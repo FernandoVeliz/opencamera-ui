@@ -99,6 +99,7 @@ import net.sourceforge.opencamera.PreferenceSubPhoto
 import net.sourceforge.opencamera.PreferenceSubPreview
 import net.sourceforge.opencamera.PreferenceSubProcessing
 import net.sourceforge.opencamera.PreferenceSubSettingsManager
+import net.sourceforge.opencamera.PreferenceKeys
 import net.sourceforge.opencamera.PreferenceSubVideo
 import net.sourceforge.opencamera.R
 import java.util.Date
@@ -108,7 +109,7 @@ import kotlin.math.roundToInt
 
 private enum class CameraSheet { NONE, LENSES, FORMAT, MORE }
 
-private enum class ComposeSettingsPage { PROCESSING, GUI }
+private enum class ComposeSettingsPage { PROCESSING, GUI, PREVIEW }
 
 /**
  * Modern Compose camera screen laid over the existing Open Camera preview.
@@ -194,8 +195,18 @@ fun ModernCameraScreen(bridge: CameraScreenBridge) {
                     GuiSettingsScreen(
                         choices = current.guiChoices,
                         toggles = current.guiToggles,
-                        onChoice = { key, value -> bridge.setGuiChoice(key, value) },
-                        onToggle = { key, checked -> bridge.setGuiToggle(key, checked) },
+                        onChoice = { key, value -> bridge.setSettingsChoice(key, value) },
+                        onToggle = { key, checked -> bridge.setSettingsToggle(key, checked) },
+                        onBack = { settingsPage = null },
+                    )
+                } else if (page == ComposeSettingsPage.PREVIEW) {
+                    PreviewSettingsScreen(
+                        choices = current.previewChoices,
+                        toggles = current.previewToggles,
+                        ghostImageAlpha = current.ghostImageAlpha,
+                        onChoice = { key, value -> bridge.setPreviewChoice(key, value) },
+                        onToggle = { key, checked -> bridge.setPreviewToggle(key, checked) },
+                        onStepGhostAlpha = { delta -> bridge.stepGhostImageAlpha(delta) },
                         onBack = { settingsPage = null },
                     )
                 } else {
@@ -206,6 +217,8 @@ fun ModernCameraScreen(bridge: CameraScreenBridge) {
                                 settingsPage = ComposeSettingsPage.PROCESSING
                             } else if (fragmentClassName == PreferenceSubGUI::class.java.name) {
                                 settingsPage = ComposeSettingsPage.GUI
+                            } else if (fragmentClassName == PreferenceSubPreview::class.java.name) {
+                                settingsPage = ComposeSettingsPage.PREVIEW
                             } else {
                                 bridge.openSettingsSubScreen(fragmentClassName)
                             }
@@ -708,8 +721,8 @@ private fun ProcessingSettingsScreen(
  */
 @Composable
 private fun GuiSettingsScreen(
-    choices: List<GuiChoice>,
-    toggles: List<GuiToggle>,
+    choices: List<SettingsChoice>,
+    toggles: List<SettingsToggle>,
     onChoice: (String, String) -> Unit,
     onToggle: (String, Boolean) -> Unit,
     onBack: () -> Unit,
@@ -885,6 +898,228 @@ private fun GuiSettingsScreen(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+/**
+ * Compose-native replacement for the legacy Camera preview settings category: preview size, ghost
+ * image (including the alpha stepper and SAF chooser), focus assist, rotate preview, guides/HUD/
+ * overlay choices and on-screen indicator toggles. Changes apply live to DrawPreview.
+ */
+@Composable
+private fun PreviewSettingsScreen(
+    choices: List<SettingsChoice>,
+    toggles: List<SettingsToggle>,
+    ghostImageAlpha: Int,
+    onChoice: (String, String) -> Unit,
+    onToggle: (String, Boolean) -> Unit,
+    onStepGhostAlpha: (Int) -> Unit,
+    onBack: () -> Unit,
+) {
+    val context = LocalContext.current
+    val layoutKeys = setOf(
+        PreferenceKeys.PreviewSizePreferenceKey,
+        PreferenceKeys.GhostImagePreferenceKey,
+        PreferenceKeys.FocusAssistPreferenceKey,
+        PreferenceKeys.RotatePreviewPreferenceKey,
+    )
+    Surface(
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag("settings_preview"),
+        color = OcHubBackground,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 28.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(OcBarSurface)
+                        .border(1.dp, OcStroke, CircleShape)
+                        .clickable(role = Role.Button, onClick = onBack)
+                        .semantics { contentDescription = context.getString(R.string.ocui_settings_back) }
+                        .testTag("settings_back"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "‹",
+                        color = OcTextPrimary,
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Text(
+                    text = context.getString(R.string.ocui_settings_preview),
+                    color = OcTextPrimary,
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+            Text(
+                text = context.getString(R.string.ocui_settings_preview_summary),
+                color = OcTextSecondary,
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
+                modifier = Modifier.padding(top = 10.dp),
+            )
+            SettingsSectionHeader(context.getString(R.string.ocui_settings_preview_section_layout))
+            for (choice in choices.filter { it.key in layoutKeys }) {
+                PreviewChoiceCard(choice = choice, onChoice = onChoice)
+                if (choice.key == PreferenceKeys.GhostImagePreferenceKey) {
+                    Spacer(Modifier.height(8.dp))
+                    MoreStepperRow(
+                        label = context.getString(R.string.preference_ghost_image_alpha),
+                        value = "$ghostImageAlpha%",
+                        canPrev = ghostImageAlpha > 5,
+                        canNext = ghostImageAlpha < 80,
+                        onPrev = { onStepGhostAlpha(-1) },
+                        onNext = { onStepGhostAlpha(1) },
+                        tag = "preview_ghost_alpha",
+                    )
+                }
+            }
+            SettingsSectionHeader(context.getString(R.string.ocui_settings_preview_section_overlays))
+            for (choice in choices.filter { it.key !in layoutKeys }) {
+                PreviewChoiceCard(choice = choice, onChoice = onChoice)
+            }
+            SettingsSectionHeader(context.getString(R.string.ocui_settings_preview_section_indicators))
+            for (toggle in toggles) {
+                PreviewToggleRow(toggle = toggle, onToggle = onToggle)
+            }
+        }
+    }
+}
+
+@Composable
+private fun PreviewChoiceCard(
+    choice: SettingsChoice,
+    onChoice: (String, String) -> Unit,
+) {
+    Text(
+        text = choice.title,
+        color = OcTextPrimary,
+        fontSize = 14.sp,
+        fontWeight = FontWeight.Bold,
+        modifier = Modifier.padding(top = 12.dp, bottom = 6.dp),
+    )
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(OcRaised)
+            .padding(4.dp),
+    ) {
+        for ((index, value) in choice.values.withIndex()) {
+            val entry = choice.entries.getOrNull(index) ?: value
+            val selected = value == choice.selectedValue
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(38.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(if (selected) OcAccent else Color.Transparent)
+                    .clickable(enabled = !selected, role = Role.RadioButton) {
+                        onChoice(choice.key, value)
+                    }
+                    .semantics {
+                        contentDescription = "${choice.title}: $entry"
+                        this.selected = selected
+                    }
+                    .testTag("preview_choice_${choice.key}_$value")
+                    .padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = entry,
+                    color = if (selected) OcOnAccent else OcTextPrimary,
+                    fontSize = 13.sp,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                if (selected) {
+                    Text(
+                        text = "✓",
+                        color = OcOnAccent,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PreviewToggleRow(
+    toggle: SettingsToggle,
+    onToggle: (String, Boolean) -> Unit,
+) {
+    val checked = toggle.checked
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 8.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(OcRaised)
+            .clickable(role = Role.Checkbox) { onToggle(toggle.key, !checked) }
+            .semantics {
+                contentDescription = "${toggle.title}. ${toggle.summary}"
+                this.selected = checked
+            }
+            .testTag("preview_toggle_${toggle.key}")
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = toggle.title,
+                color = OcTextPrimary,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+            )
+            Text(
+                text = toggle.summary,
+                color = OcTextSecondary,
+                fontSize = 11.sp,
+                lineHeight = 15.sp,
+                modifier = Modifier.padding(top = 2.dp),
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        Box(
+            modifier = Modifier
+                .size(20.dp)
+                .clip(RoundedCornerShape(5.dp))
+                .background(if (checked) OcAccent else Color.Transparent)
+                .border(
+                    width = 1.5.dp,
+                    color = if (checked) OcAccent else OcTextSecondary,
+                    shape = RoundedCornerShape(5.dp),
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (checked) {
+                Text(
+                    text = "✓",
+                    color = OcOnAccent,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                )
             }
         }
     }
