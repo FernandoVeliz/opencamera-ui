@@ -41,8 +41,8 @@ Advanced features remain reachable through **More** and **Settings**. The Compos
 - [x] Modern Compose camera screen with flash, photo/video mode, shutter, gallery, camera switch, quick lenses, capture format, always-visible exposure sliders, and reachable advanced options
 - [ ] Compose settings hub and Compose-native category screens (hub implemented and on-device tested; category rows open the existing legacy preference screens; back from a category returns to the hub)
 - [x] UI follow-ups on `feat/ui-followups`: back-to-hub settings navigation, icon-only flash button, background-free exposure sliders with step ticks and milestone labels, Camera resolution and White balance steppers in More (2026-12-29: 128 unit tests pass, Compose 4/4, full suite 11/11 on Edge 50 Pro; resolution/WB stepper actions and visual appearance still need manual review)
-- [ ] Pinch-zoom lens sync on `fix/pinch-lens-sync`: quick-lens highlight follows zoom-driven automatic lens changes, and manual lens selection zooms the logical camera so pinch-to-zoom stays enabled (compiled only; tests/device verification pending)
-- [ ] Compose-native Processing settings screen on `feat/compose-processing-settings` (stacked on the pinch branch; compiled only, tests/device verification pending)
+- [x] Pinch-zoom lens sync on `fix/pinch-lens-sync`: quick-lens highlight follows zoom-driven automatic lens changes, and manual lens selection zooms the logical camera so pinch-to-zoom stays enabled (2026-12-29: 133 unit tests pass, Compose 4/4, full suite 11/11 on Edge 50 Pro; logical zoom reaches 0.63x/1x/2.73x for all three lenses)
+- [x] Compose-native Processing settings screen on `feat/compose-processing-settings` (stacked on the pinch branch): hub open/Back verified on device 2026-12-29; changing each option still needs manual review
 
 See [docs/architecture.md](docs/architecture.md), [docs/compose-camera-screen.md](docs/compose-camera-screen.md), [docs/exposure-engine.md](docs/exposure-engine.md), [docs/capture-formats.md](docs/capture-formats.md), and [docs/lens-selection.md](docs/lens-selection.md) for the technical plan and current status.
 
