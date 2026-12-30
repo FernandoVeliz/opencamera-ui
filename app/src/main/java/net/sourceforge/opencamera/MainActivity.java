@@ -1139,7 +1139,7 @@ public class MainActivity extends AppCompatActivity implements PreferenceFragmen
         return "https://opencamera.org.uk/" + append;
     }
 
-    void launchOnlineHelp() {
+    public void launchOnlineHelp() {
         if( MyDebug.LOG )
             Log.d(TAG, "launchOnlineHelp");
         // if we change this, remember that any page linked to must abide by Google Play developer policies!
@@ -1147,7 +1147,7 @@ public class MainActivity extends AppCompatActivity implements PreferenceFragmen
         startActivity(browserIntent);
     }
 
-    void launchOnlinePrivacyPolicy() {
+    public void launchOnlinePrivacyPolicy() {
         if( MyDebug.LOG )
             Log.d(TAG, "launchOnlinePrivacyPolicy");
         // if we change this, remember that any page linked to must abide by Google Play developer policies!
@@ -1156,7 +1156,7 @@ public class MainActivity extends AppCompatActivity implements PreferenceFragmen
         startActivity(browserIntent);
     }
 
-    void launchOnlineLicences() {
+    public void launchOnlineLicences() {
         if( MyDebug.LOG )
             Log.d(TAG, "launchOnlineLicences");
         // if we change this, remember that any page linked to must abide by Google Play developer policies!
@@ -6620,6 +6620,57 @@ public class MainActivity extends AppCompatActivity implements PreferenceFragmen
             Log.d(TAG, "onRequestPermissionsResult: requestCode " + requestCode);
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
         permissionHandler.onRequestPermissionsResult(requestCode, grantResults);
+    }
+
+    // ----- Fork: Compose-native Settings manager / Misc helpers ---------------------------
+
+    /** Default filename (without extension) suggested by the Compose Save settings dialog. */
+    public String getDefaultSettingsFilename() {
+        try {
+            String mediaFilename = getStorageUtils().createOutputMediaFile(
+                    getStorageUtils().getSettingsFolder(),
+                    StorageUtils.MEDIA_TYPE_PREFS, "", "xml", new java.util.Date()
+            ).getName();
+            int index = mediaFilename.lastIndexOf('.');
+            if( index != -1 )
+                mediaFilename = mediaFilename.substring(0, index);
+            return mediaFilename;
+        }
+        catch(IOException e) {
+            MyDebug.logStackTrace(TAG, "failed to obtain a settings filename", e);
+            return "settings";
+        }
+    }
+
+    /** Shows the legacy file chooser used by the Compose settings manager's Restore action. */
+    public void showLoadSettingsFileChooser() {
+        PreferenceSubSettingsManager.LoadSettingsFileChooserDialog fragment = new PreferenceSubSettingsManager.LoadSettingsFileChooserDialog();
+        fragment.setShowDCIMShortcut(false);
+        fragment.setShowNewFolderButton(false);
+        fragment.setModeFolder(false);
+        fragment.setExtension(".xml");
+        fragment.setStartFolder(getStorageUtils().getSettingsFolder());
+        if( MainActivity.useScopedStorage() ) {
+            fragment.setMaxParent(getExternalFilesDir(null));
+        }
+        fragment.show(getFragmentManager(), "FOLDER_FRAGMENT");
+    }
+
+    /** Resets all preferences and restarts the app (Compose settings manager Reset action). */
+    public void resetAllSettingsAndRestart() {
+        SharedPreferences.Editor editor = PreferenceManager.getDefaultSharedPreferences(this).edit();
+        editor.clear();
+        editor.putBoolean(PreferenceKeys.FirstTimePreferenceKey, true);
+        try {
+            PackageInfo pInfo = getPackageManager().getPackageInfo(getPackageName(), 0);
+            editor.putInt(PreferenceKeys.LatestVersionPreferenceKey, pInfo.versionCode);
+        }
+        catch(PackageManager.NameNotFoundException e) {
+            MyDebug.logStackTrace(TAG, "NameNotFoundException trying to get version number", e);
+        }
+        editor.apply();
+        setDeviceDefaults();
+        restartOpenCamera();
     }
 
     public void restartOpenCamera() {

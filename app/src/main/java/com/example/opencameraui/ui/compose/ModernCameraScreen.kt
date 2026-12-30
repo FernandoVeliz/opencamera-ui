@@ -4,6 +4,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Bitmap
 import android.os.BatteryManager
+import android.text.Html
 import android.text.format.DateFormat
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
@@ -28,6 +29,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -39,11 +41,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -109,7 +114,7 @@ import kotlin.math.roundToInt
 
 private enum class CameraSheet { NONE, LENSES, FORMAT, MORE }
 
-private enum class ComposeSettingsPage { PROCESSING, GUI, PREVIEW, LOCATION }
+private enum class ComposeSettingsPage { PROCESSING, GUI, PREVIEW, LOCATION, SETTINGS_MANAGER, LICENCES, MISC }
 
 /**
  * Modern Compose camera screen laid over the existing Open Camera preview.
@@ -215,6 +220,16 @@ fun ModernCameraScreen(bridge: CameraScreenBridge) {
                         onToggle = { key, checked -> bridge.setLocationToggle(key, checked) },
                         onBack = { settingsPage = null },
                     )
+                } else if (page == ComposeSettingsPage.SETTINGS_MANAGER) {
+                    SettingsManagerScreen(bridge = bridge, onBack = { settingsPage = null })
+                } else if (page == ComposeSettingsPage.LICENCES) {
+                    LicencesScreen(bridge = bridge, onBack = { settingsPage = null })
+                } else if (page == ComposeSettingsPage.MISC) {
+                    MiscSettingsScreen(
+                        state = current,
+                        bridge = bridge,
+                        onBack = { settingsPage = null },
+                    )
                 } else {
                     SettingsHub(
                         onOpenCategory = { fragmentClassName ->
@@ -227,13 +242,17 @@ fun ModernCameraScreen(bridge: CameraScreenBridge) {
                                 settingsPage = ComposeSettingsPage.PREVIEW
                             } else if (fragmentClassName == PreferenceSubLocation::class.java.name) {
                                 settingsPage = ComposeSettingsPage.LOCATION
+                            } else if (fragmentClassName == PreferenceSubSettingsManager::class.java.name) {
+                                settingsPage = ComposeSettingsPage.SETTINGS_MANAGER
+                            } else if (fragmentClassName == PreferenceSubLicences::class.java.name) {
+                                settingsPage = ComposeSettingsPage.LICENCES
                             } else {
                                 bridge.openSettingsSubScreen(fragmentClassName)
                             }
                         },
                         onOpenLegacySettings = {
                             sheet = CameraSheet.NONE
-                            bridge.openSettings()
+                            settingsPage = ComposeSettingsPage.MISC
                         },
                         onDismiss = {
                             settingsPage = null
@@ -1198,6 +1217,426 @@ private fun LocationSettingsScreen(
                 SettingsToggleRow(toggle = toggle, tagPrefix = "location", onToggle = onToggle)
             }
         }
+    }
+}
+
+@Composable
+private fun SettingsActionRow(
+    title: String,
+    summary: String,
+    tag: String,
+    onClick: () -> Unit,
+    enabled: Boolean = true,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 8.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(OcRaised)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .testTag(tag)
+            .alpha(if (enabled) 1f else 0.45f)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                color = OcTextPrimary,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+            )
+            Text(
+                text = summary,
+                color = OcTextSecondary,
+                fontSize = 11.sp,
+                lineHeight = 15.sp,
+                modifier = Modifier.padding(top = 2.dp),
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = "›",
+            color = OcAccent,
+            fontSize = 18.sp,
+            fontWeight = FontWeight.Bold,
+        )
+    }
+}
+
+/** Shared header for the Compose-native utility settings screens. */
+@Composable
+private fun SettingsScreenHeader(
+    title: String,
+    subtitle: String?,
+    onBack: () -> Unit,
+) {
+    val context = LocalContext.current
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(CircleShape)
+                .background(OcBarSurface)
+                .border(1.dp, OcStroke, CircleShape)
+                .clickable(role = Role.Button, onClick = onBack)
+                .semantics { contentDescription = context.getString(R.string.ocui_settings_back) }
+                .testTag("settings_back"),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = "‹",
+                color = OcTextPrimary,
+                fontSize = 24.sp,
+                fontWeight = FontWeight.Bold,
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        Text(
+            text = title,
+            color = OcTextPrimary,
+            fontSize = 22.sp,
+            fontWeight = FontWeight.Bold,
+        )
+    }
+    if (!subtitle.isNullOrEmpty()) {
+        Text(
+            text = subtitle,
+            color = OcTextSecondary,
+            fontSize = 13.sp,
+            lineHeight = 18.sp,
+            modifier = Modifier.padding(top = 10.dp),
+        )
+    }
+}
+
+/** Compose-native replacement for the legacy Settings manager category. */
+@Composable
+private fun SettingsManagerScreen(
+    bridge: CameraScreenBridge,
+    onBack: () -> Unit,
+) {
+    val context = LocalContext.current
+    var showSave by remember { mutableStateOf(false) }
+    var showRestore by remember { mutableStateOf(false) }
+    var showReset by remember { mutableStateOf(false) }
+    var filename by remember { mutableStateOf("") }
+    Surface(
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag("settings_manager"),
+        color = OcHubBackground,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 28.dp),
+        ) {
+            SettingsScreenHeader(
+                title = context.getString(R.string.ocui_settings_manager),
+                subtitle = context.getString(R.string.ocui_settings_manager_summary),
+                onBack = onBack,
+            )
+            SettingsActionRow(
+                title = context.getString(R.string.preference_save_settings),
+                summary = context.getString(R.string.preference_save_settings_summary),
+                tag = "settings_manager_action_preference_save_settings",
+                onClick = {
+                    filename = bridge.defaultSettingsFilename()
+                    showSave = true
+                },
+            )
+            SettingsActionRow(
+                title = context.getString(R.string.preference_restore_settings),
+                summary = context.getString(R.string.preference_restore_settings_summary),
+                tag = "settings_manager_action_preference_restore_settings",
+                onClick = { showRestore = true },
+            )
+            SettingsActionRow(
+                title = context.getString(R.string.preference_reset),
+                summary = context.getString(R.string.preference_reset_summary),
+                tag = "settings_manager_action_preference_reset",
+                onClick = { showReset = true },
+            )
+        }
+    }
+    if (showSave) {
+        AlertDialog(
+            onDismissRequest = { showSave = false },
+            title = { Text(context.getString(R.string.preference_save_settings_filename)) },
+            text = {
+                OutlinedTextField(
+                    value = filename,
+                    onValueChange = { filename = it },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("settings_save_filename"),
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val name = filename.trim()
+                    if (name.isNotEmpty()) {
+                        val finalName = if (name.endsWith(".xml", ignoreCase = true)) name else "$name.xml"
+                        bridge.saveSettings(finalName)
+                    }
+                    showSave = false
+                }) {
+                    Text(context.getString(R.string.ocui_modern_done))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSave = false }) {
+                    Text(context.getString(android.R.string.cancel))
+                }
+            },
+        )
+    }
+    if (showRestore) {
+        AlertDialog(
+            onDismissRequest = { showRestore = false },
+            title = { Text(context.getString(R.string.preference_restore_settings)) },
+            text = { Text(context.getString(R.string.preference_restore_settings_question)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    showRestore = false
+                    bridge.showLoadSettingsChooser()
+                }) {
+                    Text(context.getString(android.R.string.yes))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRestore = false }) {
+                    Text(context.getString(android.R.string.no))
+                }
+            },
+        )
+    }
+    if (showReset) {
+        AlertDialog(
+            onDismissRequest = { showReset = false },
+            title = { Text(context.getString(R.string.preference_reset)) },
+            text = { Text(context.getString(R.string.preference_reset_question)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    showReset = false
+                    bridge.resetAllSettings()
+                }) {
+                    Text(context.getString(android.R.string.yes))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showReset = false }) {
+                    Text(context.getString(android.R.string.no))
+                }
+            },
+        )
+    }
+}
+
+/** Compose-native replacement for the legacy Open source licences category. */
+@Composable
+private fun LicencesScreen(
+    bridge: CameraScreenBridge,
+    onBack: () -> Unit,
+) {
+    val context = LocalContext.current
+    var dialogTitle by remember { mutableStateOf<String?>(null) }
+    var dialogText by remember { mutableStateOf("") }
+    Surface(
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag("settings_licences"),
+        color = OcHubBackground,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 28.dp),
+        ) {
+            SettingsScreenHeader(
+                title = context.getString(R.string.ocui_settings_licences),
+                subtitle = context.getString(R.string.ocui_settings_licences_summary),
+                onBack = onBack,
+            )
+            val assetLicences = listOf(
+                Triple("preference_licence_open_camera", R.string.preference_licence_open_camera, R.string.preference_licence_open_camera_text) to "gpl-3.0.txt",
+                Triple("preference_licence_androidx", R.string.preference_licence_androidx, R.string.preference_licence_androidx_text) to "androidx_LICENSE-2.0.txt",
+                Triple("preference_licence_google_icons", R.string.preference_licence_google_icons, R.string.preference_licence_google_icons_text) to "google_material_design_icons_LICENSE-2.0.txt",
+            )
+            for ((meta, asset) in assetLicences) {
+                val (key, titleRes, summaryRes) = meta
+                SettingsActionRow(
+                    title = context.getString(titleRes),
+                    summary = context.getString(summaryRes),
+                    tag = "licences_row_$key",
+                    onClick = {
+                        val title = context.getString(titleRes)
+                        try {
+                            dialogText = context.assets.open(asset).bufferedReader().use { it.readText() }
+                            dialogTitle = title
+                        } catch (e: Exception) {
+                            dialogText = context.getString(R.string.open_files_saf_exception_generic)
+                            dialogTitle = title
+                        }
+                    },
+                )
+            }
+            SettingsActionRow(
+                title = context.getString(R.string.preference_licence_online),
+                summary = context.getString(R.string.preference_licence_online_text),
+                tag = "licences_row_preference_licence_online",
+                onClick = { bridge.openOnlineLicences() },
+            )
+        }
+    }
+    val title = dialogTitle
+    if (title != null) {
+        AlertDialog(
+            onDismissRequest = { dialogTitle = null },
+            title = { Text(title) },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .heightIn(max = 420.dp)
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    Text(
+                        text = dialogText,
+                        color = OcTextPrimary,
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { dialogTitle = null }, modifier = Modifier.testTag("licence_dialog_ok")) {
+                    Text(context.getString(R.string.ocui_settings_dialog_ok))
+                }
+            },
+        )
+    }
+}
+
+/** Compose-native replacement for the legacy root "Misc" preferences (online help, camera API, privacy, about). */
+@Composable
+private fun MiscSettingsScreen(
+    state: CameraScreenState,
+    bridge: CameraScreenBridge,
+    onBack: () -> Unit,
+) {
+    val context = LocalContext.current
+    var showPrivacy by remember { mutableStateOf(false) }
+    var showAbout by remember { mutableStateOf(false) }
+    Surface(
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag("settings_misc"),
+        color = OcHubBackground,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 28.dp),
+        ) {
+            SettingsScreenHeader(
+                title = context.getString(R.string.ocui_settings_legacy),
+                subtitle = context.getString(R.string.ocui_settings_legacy_summary),
+                onBack = onBack,
+            )
+            state.cameraApiChoice?.let { choice ->
+                PreviewChoiceCard(
+                    choice = choice,
+                    tagPrefix = "misc",
+                    onChoice = { _, value -> bridge.setCameraApi(value) },
+                )
+            }
+            SettingsActionRow(
+                title = context.getString(R.string.preference_online_help),
+                summary = context.getString(R.string.preference_online_help_summary),
+                tag = "misc_action_preference_online_help",
+                onClick = { bridge.openOnlineHelp() },
+            )
+            SettingsActionRow(
+                title = context.getString(R.string.preference_privacy_policy),
+                summary = context.getString(R.string.preference_privacy_policy_summary),
+                tag = "misc_action_preference_privacy_policy",
+                onClick = { showPrivacy = true },
+            )
+            SettingsActionRow(
+                title = context.getString(R.string.preference_about),
+                summary = context.getString(R.string.preference_about_summary),
+                tag = "misc_action_preference_about",
+                onClick = { showAbout = true },
+            )
+        }
+    }
+    if (showPrivacy) {
+        AlertDialog(
+            onDismissRequest = { showPrivacy = false },
+            title = { Text(context.getString(R.string.ocui_settings_privacy_title)) },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .heightIn(max = 420.dp)
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    Text(
+                        text = Html.fromHtml(context.getString(R.string.preference_privacy_policy_text), Html.FROM_HTML_MODE_LEGACY).toString(),
+                        color = OcTextPrimary,
+                        fontSize = 13.sp,
+                        lineHeight = 18.sp,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showPrivacy = false }) {
+                    Text(context.getString(R.string.ocui_settings_dialog_ok))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    showPrivacy = false
+                    bridge.openOnlinePrivacyPolicy()
+                }) {
+                    Text(context.getString(R.string.preference_privacy_policy_online))
+                }
+            },
+        )
+    }
+    if (showAbout) {
+        val aboutText = remember {
+            try {
+                val pInfo = context.packageManager.getPackageInfo(context.packageName, 0)
+                context.getString(
+                    R.string.ocui_settings_about_body,
+                    pInfo.versionName ?: "?",
+                    pInfo.versionCode,
+                    context.packageName,
+                )
+            } catch (e: Exception) {
+                context.getString(R.string.ocui_settings_about_body, "?", 0, context.packageName)
+            }
+        }
+        AlertDialog(
+            onDismissRequest = { showAbout = false },
+            title = { Text(context.getString(R.string.ocui_settings_about_title)) },
+            text = { Text(aboutText, color = OcTextPrimary, fontSize = 13.sp, lineHeight = 18.sp) },
+            confirmButton = {
+                TextButton(onClick = { showAbout = false }) {
+                    Text(context.getString(R.string.ocui_settings_dialog_ok))
+                }
+            },
+        )
     }
 }
 

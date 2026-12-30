@@ -88,6 +88,7 @@ data class CameraScreenState(
     val previewToggles: List<SettingsToggle> = emptyList(),
     val ghostImageAlpha: Int = 50,
     val locationToggles: List<SettingsToggle> = emptyList(),
+    val cameraApiChoice: SettingsChoice? = null,
     val timerEntries: List<String> = emptyList(),
     val timerIndex: Int = 0,
     val repeatEntries: List<String> = emptyList(),
@@ -525,6 +526,27 @@ class CameraScreenBridge(
                 enabled = locationEnabled,
             ),
         )
+        // Compose-native Misc category: Camera API choice (only when both APIs are supported).
+        val cameraApiValues = ArrayList<String>()
+        val cameraApiEntries = ArrayList<String>()
+        cameraApiValues.add("preference_camera_api_old")
+        cameraApiEntries.add(context.getString(R.string.preference_camera_api_old))
+        if (activity.supportsCamera2()) {
+            cameraApiValues.add("preference_camera_api_camera2")
+            cameraApiEntries.add(context.getString(R.string.preference_camera_api_camera2))
+        }
+        val cameraApiChoice = if (cameraApiValues.size >= 2) {
+            SettingsChoice(
+                key = "preference_camera_api",
+                title = context.getString(R.string.preference_camera_api),
+                entries = cameraApiEntries,
+                values = cameraApiValues,
+                selectedValue = sharedPrefs.getString("preference_camera_api", PreferenceKeys.CameraAPIPreferenceDefault)
+                    ?: PreferenceKeys.CameraAPIPreferenceDefault,
+            )
+        } else {
+            null
+        }
         val timerPref = sharedPrefs.getString(PreferenceKeys.TimerPreferenceKey, "0") ?: "0"
         val timerIndex = timerValues.indexOf(timerPref).coerceAtLeast(0)
         val repeatPref = sharedPrefs.getString(PreferenceKeys.RepeatModePreferenceKey, "1") ?: "1"
@@ -573,6 +595,7 @@ class CameraScreenBridge(
             previewToggles = previewToggles,
             ghostImageAlpha = ghostImageAlpha,
             locationToggles = locationToggles,
+            cameraApiChoice = cameraApiChoice,
             timerEntries = timerEntries,
             timerIndex = timerIndex,
             repeatEntries = repeatEntries,
@@ -799,6 +822,29 @@ class CameraScreenBridge(
             }
             else -> activity.getApplicationInterface().getDrawPreview().updateSettings()
         }
+    }
+
+    // ----- Compose-native Settings manager / Licences / Misc ------------------------------
+
+    fun defaultSettingsFilename(): String = activity.getDefaultSettingsFilename()
+
+    fun saveSettings(filename: String) = activity.getSettingsManager().saveSettings(filename)
+
+    fun showLoadSettingsChooser() = activity.showLoadSettingsFileChooser()
+
+    fun resetAllSettings() = activity.resetAllSettingsAndRestart()
+
+    fun openOnlineLicences() = activity.launchOnlineLicences()
+
+    fun openOnlineHelp() = activity.launchOnlineHelp()
+
+    fun openOnlinePrivacyPolicy() = activity.launchOnlinePrivacyPolicy()
+
+    fun setCameraApi(value: String) {
+        val prefs = PreferenceManager.getDefaultSharedPreferences(activity)
+        if (prefs.getString("preference_camera_api", null) == value) return
+        prefs.edit().putString("preference_camera_api", value).apply()
+        activity.restartOpenCamera()
     }
 
     // ----- Compose-native Location settings -----------------------------------------------
