@@ -1,6 +1,6 @@
 # OpenCam UI — Handoff
 
-_Last updated: 2026-12-29 (video resolution in More + stepper value-list pickers; branch `feat/video-resolution-value-picker`)_
+_Last updated: 2026-12-29 (after PR #37 merge)_
 
 ## Project in one paragraph
 
@@ -21,8 +21,8 @@ OpenCam UI is an independent GPLv3 Android camera app forked from Open Camera `v
 
 ## Current Git state
 
-- `main` is at `4e49e4c6` (`docs: update handoff after PR #35 merge (#36)`), matching `origin/main`. Working branch for the video-resolution/value-picker feature is `feat/video-resolution-value-picker` (PR pending at time of writing); working tree has code + docs/test changes.
-- Everything is merged and CI green through PR #36. Recent merged work:
+- `main` is at `b0fd9811` (`feat: video resolution in main More sheet and stepper value pickers (#37)`), matching `origin/main`. Working tree is clean; feature branch deleted.
+- Everything is merged and CI green through PR #37. Recent merged work:
   - PR #17 `8716825d` — photo-mode descriptions/Repeat/Focus/NR steppers/Compose HUD.
   - PR #18 `b5d2c632` — Compose settings hub + `PreferenceSubHostFragment`.
   - PR #20 `fa90543c` — hub Back-to-hub, icon-only flash, background-free stepped sliders with tick/milestone labels, Resolution + White balance steppers in More.
@@ -36,7 +36,8 @@ OpenCam UI is an independent GPLv3 Android camera app forked from Open Camera `v
   - PR #34 `4242ab70` — refresh handoff for current state.
   - PR #35 `83ac1a14` — Compose-native Photo, Video and Camera controls (+ nested Bluetooth remote control) settings; removed `PreferenceSubHostFragment` / `openSettingsSubScreen` / `settings_host_container`; docs + device verification.
   - PR #36 `4e49e4c6` — update handoff after PR #35 merge.
-- Latest full verification (2026-12-29, Edge 50 Pro, `feat/video-resolution-value-picker`): **133 JVM unit tests pass** (100 fork + 28 upstream + 5 `QuickLensZoomTest`), local `assembleDebug`/`assembleDebugAndroidTest` pass, `ModernCameraScreenInstrumentedTest` **4/4 pass**, full fork suite **11/11 pass** (XML `tests="11" failures="0" errors="0"`). New media from the suite (`IMG_20261229_224818.jpg`) was deleted and rescanned; `/sdcard/DCIM/OpenCamera` back at the 278-file baseline; stay-awake 0; device prefs restored (including Grid none / Timer 0) and app force-stopped. First Compose run failed because the timer picker selection used a stale delta against the polled UI index; picker selections now call direct bridge index setters (`selectTimer`, `selectResolution`, `selectVideoResolution`, `selectWhiteBalance`, `selectFocus`, `selectNrMode`, `selectGrid`, and settings-stepper index setters) and the rerun passed.
+  - PR #37 `b0fd9811` — video resolution in main-screen More sheet (Video mode) + stepper value-list pickers across More/settings/ghost alpha; direct bridge index setters; tests + docs.
+- Latest full verification (2026-12-29, Edge 50 Pro, PR #37 branch): **133 JVM unit tests pass** (100 fork + 28 upstream + 5 `QuickLensZoomTest`), local `assembleDebug`/`assembleDebugAndroidTest` pass, `ModernCameraScreenInstrumentedTest` **4/4 pass**, full fork suite **11/11 pass** (XML `tests="11" failures="0" errors="0"`). New media from the suite (`IMG_20261229_224818.jpg`) was deleted and rescanned; `/sdcard/DCIM/OpenCamera` back at the 278-file baseline; stay-awake 0; device prefs restored (including Grid none / Timer 0) and app force-stopped. First Compose run failed because the timer picker selection used a stale delta against the polled UI index; picker selections now call direct bridge index setters (`selectTimer`, `selectResolution`, `selectVideoResolution`, `selectWhiteBalance`, `selectFocus`, `selectNrMode`, `selectGrid`, and settings-stepper index setters) and the rerun passed.
 
 ## Build / environment
 
@@ -179,7 +180,7 @@ $classes = "com.example.opencameraui.ui.compose.ModernCameraScreenInstrumentedTe
   & $adb -s $env:ANDROID_SERIAL shell "am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/DCIM/OpenCamera/<file>"
   ```
   only for files created by the session; confirm via before/after sorted listing.
-- Device state at handoff (after the 2026-12-29 video-resolution/value-picker device run): JPG (`preference_raw_no`), Auto shutter + ISO, Pause preview off, Auto-level off, Timer 0, Grid none, default quick lenses, WB auto, show_whats_new true, Camera API Camera2, new Photo/Video/Controls prefs at defaults, rotation unchanged (accelerometer_rotation 0 / user_rotation 0), stay-awake `false` (`settings get global stay_on_while_plugged_in` → `0`), app force-stopped; installed APK is the `feat/video-resolution-value-picker` debug build. Media baseline `/sdcard/DCIM/OpenCamera` = 278 files. Wireless ADB connected. Ask the user again before touching the phone.
+- Device state at handoff (after the 2026-12-29 video-resolution/value-picker device run): JPG (`preference_raw_no`), Auto shutter + ISO, Pause preview off, Auto-level off, Timer 0, Grid none, default quick lenses, WB auto, show_whats_new true, Camera API Camera2, new Photo/Video/Controls prefs at defaults, rotation unchanged (accelerometer_rotation 0 / user_rotation 0), stay-awake `false` (`settings get global stay_on_while_plugged_in` → `0`), app force-stopped; installed APK is the PR #37 debug build (same code as `main` at `b0fd9811`). Media baseline `/sdcard/DCIM/OpenCamera` = 278 files. Wireless ADB connected. Ask the user again before touching the phone.
 
 ## Remaining backlog (priority order)
 
