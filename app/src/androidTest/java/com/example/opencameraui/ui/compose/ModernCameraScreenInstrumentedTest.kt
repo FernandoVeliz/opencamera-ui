@@ -18,7 +18,6 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.opencameraui.capture.CaptureFormat
 import com.example.opencameraui.ui.CaptureFormatControlView
-import com.example.opencameraui.ui.PreferenceSubHostFragment
 import com.example.opencameraui.ui.ShutterPriorityControlView
 import net.sourceforge.opencamera.MainActivity
 import net.sourceforge.opencamera.R
@@ -290,6 +289,41 @@ class ModernCameraScreenInstrumentedTest {
             composeRule.onNodeWithTag(tag).performScrollTo().assertExists()
         }
 
+        // Photo is Compose-native: open it in place, check representative rows, Back to hub.
+        composeRule.onNodeWithTag("settings_item_photo").performScrollTo().performClick()
+        waitNode("settings_photo")
+        composeRule.onNodeWithTag("photo_choice_preference_image_format_preference_image_format_jpeg").assertExists()
+        composeRule.onNodeWithTag("photo_step_preference_quality_next").performScrollTo().assertExists()
+        composeRule.onNodeWithTag("photo_text_preference_exif_artist").performScrollTo().assertExists()
+        composeRule.onNodeWithTag("settings_back").performScrollTo().performClick()
+        waitNoNode("settings_photo")
+        waitNode("settings_hub")
+
+        // Video is Compose-native too.
+        composeRule.onNodeWithTag("settings_item_video").performScrollTo().performClick()
+        waitNode("settings_video")
+        composeRule.onNodeWithTag("video_choice_preference_video_output_format_preference_video_output_format_default").assertExists()
+        composeRule.onNodeWithTag("video_toggle_preference_record_audio").performScrollTo().assertExists()
+        composeRule.onNodeWithTag("settings_back").performScrollTo().performClick()
+        waitNoNode("settings_video")
+        waitNode("settings_hub")
+
+        // Camera controls and the nested Bluetooth remote control screen are Compose-native;
+        // Back from remote returns to Camera controls, then Back returns to the hub.
+        composeRule.onNodeWithTag("settings_item_controls").performScrollTo().performClick()
+        waitNode("settings_controls")
+        composeRule.onNodeWithTag("controls_toggle_preference_pause_preview").assertExists()
+        composeRule.onNodeWithTag("controls_action_preference_save_location").performScrollTo().assertExists()
+        composeRule.onNodeWithTag("controls_action_preference_screen_remote_control").performScrollTo().performClick()
+        waitNode("settings_remote_control")
+        composeRule.onNodeWithTag("remote_toggle_preference_enable_remote").assertExists()
+        composeRule.runOnUiThread { activity.onBackPressedDispatcher.onBackPressed() }
+        waitNoNode("settings_remote_control")
+        waitNode("settings_controls")
+        composeRule.onNodeWithTag("settings_back").performScrollTo().performClick()
+        waitNoNode("settings_controls")
+        waitNode("settings_hub")
+
         // Processing is Compose-native: it opens in place and Back returns to the settings hub.
         composeRule.onNodeWithTag("settings_item_processing").performScrollTo().performClick()
         waitNode("settings_processing")
@@ -359,24 +393,6 @@ class ModernCameraScreenInstrumentedTest {
         waitNode("settings_hub")
 
         // Back inside the hub returns to the camera without opening any legacy screen.
-        composeRule.onNodeWithTag("settings_back").performScrollTo().performClick()
-        waitNoNode("settings_hub")
-        waitNode("modern_more")
-
-        // A category row opens the existing legacy preference sub-screen for that category.
-        composeRule.onNodeWithTag("modern_settings").performClick()
-        waitNode("settings_hub")
-        composeRule.onNodeWithTag("settings_item_photo").performScrollTo().performClick()
-        composeRule.waitUntil(12_000) {
-            activity.fragmentManager.findFragmentByTag(PreferenceSubHostFragment.TAG) != null
-        }
-        // Back from the hosted sub-screen returns to the settings hub (not straight to the camera).
-        composeRule.runOnUiThread { activity.onBackPressedDispatcher.onBackPressed() }
-        composeRule.waitUntil(15_000) {
-            activity.fragmentManager.findFragmentByTag(PreferenceSubHostFragment.TAG) == null
-        }
-        waitNode("settings_hub")
-        // A second Back, from the hub itself, returns to the camera and resumes the preview.
         composeRule.onNodeWithTag("settings_back").performScrollTo().performClick()
         waitNoNode("settings_hub")
         waitNode("modern_more")

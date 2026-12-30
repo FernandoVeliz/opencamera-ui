@@ -6,6 +6,7 @@ import net.sourceforge.opencamera.cameracontroller.CameraControllerManager2;
 import net.sourceforge.opencamera.preview.Preview;
 import net.sourceforge.opencamera.preview.VideoProfile;
 import net.sourceforge.opencamera.remotecontrol.BluetoothRemoteControl;
+import net.sourceforge.opencamera.remotecontrol.DeviceScanner;
 import net.sourceforge.opencamera.ui.DrawPreview;
 import net.sourceforge.opencamera.ui.FolderChooserDialog;
 import net.sourceforge.opencamera.ui.HorizontalWheelView;
@@ -21,7 +22,6 @@ import com.example.opencameraui.lens.QuickLensResolver;
 import com.example.opencameraui.lens.QuickLensZoom;
 import com.example.opencameraui.ui.CaptureFormatControlView;
 import com.example.opencameraui.ui.QuickLensControlView;
-import com.example.opencameraui.ui.PreferenceSubHostFragment;
 import com.example.opencameraui.ui.ShutterPriorityControlView;
 import com.example.opencameraui.ui.compose.ModernCameraUi;
 
@@ -117,6 +117,7 @@ import android.widget.ImageButton;
 import android.widget.SeekBar;
 import android.widget.SeekBar.OnSeekBarChangeListener;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import androidx.appcompat.app.AppCompatActivity;
 
@@ -2890,20 +2891,12 @@ public class MainActivity extends AppCompatActivity implements PreferenceFragmen
     }
 
     public void openSettings() {
-        openSettings(null);
+        openSettingsLegacy();
     }
 
-    /** Fork: opens one legacy preference sub-screen directly, hosted by [PreferenceSubHostFragment].
-     *  Used by the Compose settings hub so every Open Camera category stays reachable.
-     */
-    public void openSettingsSubScreen(final String fragmentClassName) {
-        // Mirror clickedSettings(): ask the keyguard to dismiss first if the screen is locked.
-        KeyguardUtils.requireKeyguard(this, () -> openSettings(fragmentClassName));
-    }
-
-    private void openSettings(String subFragmentClassName) {
+    private void openSettingsLegacy() {
         if( MyDebug.LOG )
-            Log.d(TAG, "openSettings: " + subFragmentClassName);
+            Log.d(TAG, "openSettingsLegacy");
         closePopup(); // important to close the popup to avoid confusing with back button callbacks
         preview.cancelTimer(); // best to cancel any timer, in case we take a photo while settings window is open, or when changing settings
         preview.cancelRepeat(); // similarly cancel the auto-repeat mode!
@@ -3161,23 +3154,11 @@ public class MainActivity extends AppCompatActivity implements PreferenceFragmen
 
         showPreview(false);
         setWindowFlagsForSettings(); // important to do after passing camera info into bundle, since this will close the camera
-        if( subFragmentClassName == null ) {
-            MyPreferenceFragment fragment = new MyPreferenceFragment();
-            fragment.setArguments(bundle);
-            // use commitAllowingStateLoss() instead of commit(), does to "java.lang.IllegalStateException: Can not perform this action after onSaveInstanceState" crash seen on Google Play
-            // see http://stackoverflow.com/questions/7575921/illegalstateexception-can-not-perform-this-action-after-onsaveinstancestate-wit
-            getFragmentManager().beginTransaction().add(android.R.id.content, fragment, "PREFERENCE_FRAGMENT").addToBackStack(null).commitAllowingStateLoss();
-        }
-        else {
-            // Fork: host a single legacy preference sub-screen (launched from the Compose settings hub)
-            // with the same settings bundle and close handling as the root preference screen.
-            PreferenceSubHostFragment host = new PreferenceSubHostFragment();
-            Bundle hostArgs = new Bundle();
-            hostArgs.putString(PreferenceSubHostFragment.ARG_FRAGMENT_CLASS, subFragmentClassName);
-            hostArgs.putBundle(PreferenceSubHostFragment.ARG_SETTINGS_ARGS, bundle);
-            host.setArguments(hostArgs);
-            getFragmentManager().beginTransaction().add(android.R.id.content, host, PreferenceSubHostFragment.TAG).addToBackStack(null).commitAllowingStateLoss();
-        }
+        MyPreferenceFragment fragment = new MyPreferenceFragment();
+        fragment.setArguments(bundle);
+        // use commitAllowingStateLoss() instead of commit(), does to "java.lang.IllegalStateException: Can not perform this action after onSaveInstanceState" crash seen on Google Play
+        // see http://stackoverflow.com/questions/7575921/illegalstateexception-can-not-perform-this-action-after-onsaveinstancestate-wit
+        getFragmentManager().beginTransaction().add(android.R.id.content, fragment, "PREFERENCE_FRAGMENT").addToBackStack(null).commitAllowingStateLoss();
     }
 
     @Override
@@ -3197,11 +3178,8 @@ public class MainActivity extends AppCompatActivity implements PreferenceFragmen
         fragment.setTargetFragment(caller, 0);
         if( MyDebug.LOG )
             Log.d(TAG, "replace fragment");
-        // Fork: a sub-screen hosted by PreferenceSubHostFragment lives in the host's child fragment
-        // manager, so nested preference screens (e.g. Bluetooth remote control) must be added there.
         final FragmentManager fragmentManager = caller.getFragmentManager();
-        final int containerId = caller.getParentFragment() != null ? R.id.settings_host_container : android.R.id.content;
-        fragmentManager.beginTransaction().add(containerId, fragment, "PREFERENCE_FRAGMENT_"+pref.getFragment()).addToBackStack(null).commitAllowingStateLoss();
+        fragmentManager.beginTransaction().add(android.R.id.content, fragment, "PREFERENCE_FRAGMENT_"+pref.getFragment()).addToBackStack(null).commitAllowingStateLoss();
 
         /*
         // AndroidX version:
@@ -3440,7 +3418,7 @@ public class MainActivity extends AppCompatActivity implements PreferenceFragmen
     }
 
     private boolean settingsIsOpen() {
-        return getPreferenceFragment() != null || getFragmentManager().findFragmentByTag(PreferenceSubHostFragment.TAG) != null;
+        return getPreferenceFragment() != null;
     }
 
     /** Call when the settings is going to be closed.
@@ -6706,6 +6684,90 @@ public class MainActivity extends AppCompatActivity implements PreferenceFragmen
         if( applicationInterface == null )
             return -1;
         return applicationInterface.getStorageUtils().freeMemory();
+    }
+
+    // ----- Fork: Compose-native Photo / Video / Camera controls helpers --------------------
+
+    /** Human-readable current save folder for the Compose Camera controls screen. */
+    public String getSaveLocationDisplay() {
+        String folder_name;
+        if( getStorageUtils().isUsingSAF() ) {
+            folder_name = getStorageUtils().getSaveLocationSAF();
+        }
+        else {
+            folder_name = getStorageUtils().getSaveLocation();
+        }
+        return saveLocationHandler.getHumanReadableSaveFolder(folder_name);
+    }
+
+    /** Opens the appropriate save-folder chooser without closing the live preview. */
+    public void openSaveLocationPicker() {
+        if( getStorageUtils().isUsingSAF() ) {
+            openFolderChooserDialogSAF(true);
+        }
+        else if( MainActivity.useScopedStorage() ) {
+            final AlertDialog alert = saveLocationHandler.createSaveFolderDialog().create();
+            alert.show();
+        }
+        else {
+            FolderChooserDialog fragment = new MyPreferenceFragment.SaveFolderChooserDialog();
+            fragment.setStartFolder(getImageFolder());
+            fragment.show(getFragmentManager(), "FOLDER_FRAGMENT");
+        }
+    }
+
+    /** Mirrors the legacy SAF toggle: request a new SAF folder before enabling the preference. */
+    public void requestSafSaveLocation() {
+        SharedPreferences sharedPreferences = PreferenceManager.getDefaultSharedPreferences(this);
+        sharedPreferences.edit().putBoolean(PreferenceKeys.UsingSAFPreferenceKey, false).apply();
+        Toast.makeText(this, R.string.saf_select_save_location, Toast.LENGTH_SHORT).show();
+        openFolderChooserDialogSAF(true);
+    }
+
+    /** Applies the show-when-locked preference immediately (legacy applied it when leaving settings). */
+    public void applyShowWhenLockedPreference() {
+        SharedPreferences sharedPreferences = PreferenceManager.getDefaultSharedPreferences(this);
+        showWhenLocked(sharedPreferences.getBoolean(PreferenceKeys.ShowWhenLockedPreferenceKey, false));
+    }
+
+    /** Updates the cached water density used by Bluetooth depth sensors. */
+    public void updateWaterDensity() {
+        SharedPreferences sharedPreferences = PreferenceManager.getDefaultSharedPreferences(this);
+        boolean wt = sharedPreferences.getBoolean(PreferenceKeys.WaterType, true);
+        mWaterDensity = wt ? WATER_DENSITY_SALTWATER : WATER_DENSITY_FRESHWATER;
+    }
+
+    /** Opens the Bluetooth LE remote device scanner activity. */
+    public void openRemoteDeviceScanner() {
+        startActivity(new Intent(this, DeviceScanner.class));
+    }
+
+    /** Whether the video subtitle preference is currently selectable. */
+    public boolean isVideoSubtitlePreferenceEnabled() {
+        SharedPreferences sharedPreferences = PreferenceManager.getDefaultSharedPreferences(this);
+        return MyApplicationInterface.mediastoreSupportsVideoSubtitles()
+                || sharedPreferences.getBoolean(PreferenceKeys.UsingSAFPreferenceKey, false);
+    }
+
+    /** Calibrates the level angle from the current stable reading. */
+    public void calibrateLevelAngle() {
+        if( preview.hasLevelAngleStable() ) {
+            double current_level_angle = preview.getLevelAngleUncalibrated();
+            SharedPreferences.Editor editor = PreferenceManager.getDefaultSharedPreferences(this).edit();
+            editor.putFloat(PreferenceKeys.CalibratedLevelAnglePreferenceKey, (float)current_level_angle);
+            editor.apply();
+            preview.updateLevelAngles();
+            Toast.makeText(this, R.string.preference_calibrate_level_calibrated, Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    /** Resets the calibrated level angle. */
+    public void resetLevelAngleCalibration() {
+        SharedPreferences.Editor editor = PreferenceManager.getDefaultSharedPreferences(this).edit();
+        editor.putFloat(PreferenceKeys.CalibratedLevelAnglePreferenceKey, 0.0f);
+        editor.apply();
+        preview.updateLevelAngles();
+        Toast.makeText(this, R.string.preference_calibrate_level_calibration_reset, Toast.LENGTH_SHORT).show();
     }
 
     /** Fork: switch photo mode from the Compose More sheet (mirrors PopupView.changePhotoMode). */

@@ -96,16 +96,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
-import net.sourceforge.opencamera.PreferenceSubCameraControlsMore
-import net.sourceforge.opencamera.PreferenceSubGUI
-import net.sourceforge.opencamera.PreferenceSubLicences
-import net.sourceforge.opencamera.PreferenceSubLocation
-import net.sourceforge.opencamera.PreferenceSubPhoto
-import net.sourceforge.opencamera.PreferenceSubPreview
-import net.sourceforge.opencamera.PreferenceSubProcessing
-import net.sourceforge.opencamera.PreferenceSubSettingsManager
 import net.sourceforge.opencamera.PreferenceKeys
-import net.sourceforge.opencamera.PreferenceSubVideo
 import net.sourceforge.opencamera.R
 import java.util.Date
 import java.util.Locale
@@ -114,7 +105,10 @@ import kotlin.math.roundToInt
 
 private enum class CameraSheet { NONE, LENSES, FORMAT, MORE }
 
-private enum class ComposeSettingsPage { PROCESSING, GUI, PREVIEW, LOCATION, SETTINGS_MANAGER, LICENCES, MISC }
+private enum class ComposeSettingsPage {
+    PHOTO, VIDEO, CONTROLS, REMOTE_CONTROL,
+    PROCESSING, GUI, PREVIEW, LOCATION, SETTINGS_MANAGER, LICENCES, MISC,
+}
 
 /**
  * Modern Compose camera screen laid over the existing Open Camera preview.
@@ -159,8 +153,13 @@ fun ModernCameraScreen(bridge: CameraScreenBridge) {
             when {
                 showSettingsHub -> {
                     if (settingsPage != null) {
-                        // Back from a Compose-native category screen returns to the settings hub.
-                        settingsPage = null
+                        // Back from a Compose-native category screen returns to the settings hub,
+                        // except from the nested remote-control screen which returns to Camera controls.
+                        settingsPage = if (settingsPage == ComposeSettingsPage.REMOTE_CONTROL) {
+                            ComposeSettingsPage.CONTROLS
+                        } else {
+                            null
+                        }
                     } else {
                         showSettingsHub = false
                     }
@@ -185,12 +184,36 @@ fun ModernCameraScreen(bridge: CameraScreenBridge) {
         ) {
             val current = state
             if (showSettingsHub) {
-                // Compose settings home: Compose-native categories are shown in place, while the
-                // remaining categories launch their existing legacy preference screen through
-                // PreferenceSubHostFragment. The hub stays as state underneath either way, so Back
-                // from a category returns to the settings hub first.
+                // Compose settings home: every category is a Compose-native screen shown in
+                // place; the hub stays as state underneath so Back from a category returns to
+                // the settings hub first.
                 val page = settingsPage
-                if (page == ComposeSettingsPage.PROCESSING) {
+                if (page == ComposeSettingsPage.PHOTO) {
+                    PhotoSettingsScreen(
+                        state = current,
+                        bridge = bridge,
+                        onBack = { settingsPage = null },
+                    )
+                } else if (page == ComposeSettingsPage.VIDEO) {
+                    VideoSettingsScreen(
+                        state = current,
+                        bridge = bridge,
+                        onBack = { settingsPage = null },
+                    )
+                } else if (page == ComposeSettingsPage.CONTROLS) {
+                    ControlsSettingsScreen(
+                        state = current,
+                        bridge = bridge,
+                        onOpenRemoteControl = { settingsPage = ComposeSettingsPage.REMOTE_CONTROL },
+                        onBack = { settingsPage = null },
+                    )
+                } else if (page == ComposeSettingsPage.REMOTE_CONTROL) {
+                    RemoteControlSettingsScreen(
+                        state = current,
+                        bridge = bridge,
+                        onBack = { settingsPage = ComposeSettingsPage.CONTROLS },
+                    )
+                } else if (page == ComposeSettingsPage.PROCESSING) {
                     ProcessingSettingsScreen(
                         choices = current.processingChoices,
                         onSelect = { key, value -> bridge.setProcessingChoice(key, value) },
@@ -232,23 +255,9 @@ fun ModernCameraScreen(bridge: CameraScreenBridge) {
                     )
                 } else {
                     SettingsHub(
-                        onOpenCategory = { fragmentClassName ->
+                        onOpenCategory = { categoryPage ->
                             sheet = CameraSheet.NONE
-                            if (fragmentClassName == PreferenceSubProcessing::class.java.name) {
-                                settingsPage = ComposeSettingsPage.PROCESSING
-                            } else if (fragmentClassName == PreferenceSubGUI::class.java.name) {
-                                settingsPage = ComposeSettingsPage.GUI
-                            } else if (fragmentClassName == PreferenceSubPreview::class.java.name) {
-                                settingsPage = ComposeSettingsPage.PREVIEW
-                            } else if (fragmentClassName == PreferenceSubLocation::class.java.name) {
-                                settingsPage = ComposeSettingsPage.LOCATION
-                            } else if (fragmentClassName == PreferenceSubSettingsManager::class.java.name) {
-                                settingsPage = ComposeSettingsPage.SETTINGS_MANAGER
-                            } else if (fragmentClassName == PreferenceSubLicences::class.java.name) {
-                                settingsPage = ComposeSettingsPage.LICENCES
-                            } else {
-                                bridge.openSettingsSubScreen(fragmentClassName)
-                            }
+                            settingsPage = categoryPage
                         },
                         onOpenLegacySettings = {
                             sheet = CameraSheet.NONE
@@ -439,35 +448,34 @@ fun ModernCameraScreen(bridge: CameraScreenBridge) {
 // ----- Settings hub -----------------------------------------------------------------------------
 
 private data class SettingsHubCategory(
-    val fragmentClass: String,
+    val page: ComposeSettingsPage,
     val titleRes: Int,
     val summaryRes: Int,
     val tag: String,
 )
 
 private val settingsCameraCategories = listOf(
-    SettingsHubCategory(PreferenceSubPhoto::class.java.name, R.string.ocui_settings_photo, R.string.ocui_settings_photo_summary, "settings_item_photo"),
-    SettingsHubCategory(PreferenceSubVideo::class.java.name, R.string.ocui_settings_video, R.string.ocui_settings_video_summary, "settings_item_video"),
-    SettingsHubCategory(PreferenceSubCameraControlsMore::class.java.name, R.string.ocui_settings_controls, R.string.ocui_settings_controls_summary, "settings_item_controls"),
-    SettingsHubCategory(PreferenceSubPreview::class.java.name, R.string.ocui_settings_preview, R.string.ocui_settings_preview_summary, "settings_item_preview"),
-    SettingsHubCategory(PreferenceSubGUI::class.java.name, R.string.ocui_settings_gui, R.string.ocui_settings_gui_summary, "settings_item_gui"),
-    SettingsHubCategory(PreferenceSubLocation::class.java.name, R.string.ocui_settings_location, R.string.ocui_settings_location_summary, "settings_item_location"),
-    SettingsHubCategory(PreferenceSubProcessing::class.java.name, R.string.ocui_settings_processing, R.string.ocui_settings_processing_summary, "settings_item_processing"),
+    SettingsHubCategory(ComposeSettingsPage.PHOTO, R.string.ocui_settings_photo, R.string.ocui_settings_photo_summary, "settings_item_photo"),
+    SettingsHubCategory(ComposeSettingsPage.VIDEO, R.string.ocui_settings_video, R.string.ocui_settings_video_summary, "settings_item_video"),
+    SettingsHubCategory(ComposeSettingsPage.CONTROLS, R.string.ocui_settings_controls, R.string.ocui_settings_controls_summary, "settings_item_controls"),
+    SettingsHubCategory(ComposeSettingsPage.PREVIEW, R.string.ocui_settings_preview, R.string.ocui_settings_preview_summary, "settings_item_preview"),
+    SettingsHubCategory(ComposeSettingsPage.GUI, R.string.ocui_settings_gui, R.string.ocui_settings_gui_summary, "settings_item_gui"),
+    SettingsHubCategory(ComposeSettingsPage.LOCATION, R.string.ocui_settings_location, R.string.ocui_settings_location_summary, "settings_item_location"),
+    SettingsHubCategory(ComposeSettingsPage.PROCESSING, R.string.ocui_settings_processing, R.string.ocui_settings_processing_summary, "settings_item_processing"),
 )
 
 private val settingsAppCategories = listOf(
-    SettingsHubCategory(PreferenceSubSettingsManager::class.java.name, R.string.ocui_settings_manager, R.string.ocui_settings_manager_summary, "settings_item_manager"),
-    SettingsHubCategory(PreferenceSubLicences::class.java.name, R.string.ocui_settings_licences, R.string.ocui_settings_licences_summary, "settings_item_licences"),
+    SettingsHubCategory(ComposeSettingsPage.SETTINGS_MANAGER, R.string.ocui_settings_manager, R.string.ocui_settings_manager_summary, "settings_item_manager"),
+    SettingsHubCategory(ComposeSettingsPage.LICENCES, R.string.ocui_settings_licences, R.string.ocui_settings_licences_summary, "settings_item_licences"),
 )
 
 /**
- * Compose settings home. Lists every legacy Open Camera preference category and opens the
- * existing preference screen for it (hosted by PreferenceSubHostFragment), so all upstream
- * settings stay reachable while category screens can be migrated to Compose one at a time.
+ * Compose settings home. Lists every Open Camera preference category and opens its
+ * Compose-native screen in place, so all settings stay reachable without legacy fragments.
  */
 @Composable
 private fun SettingsHub(
-    onOpenCategory: (String) -> Unit,
+    onOpenCategory: (ComposeSettingsPage) -> Unit,
     onOpenLegacySettings: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -544,14 +552,14 @@ private fun SettingsHub(
 @Composable
 private fun SettingsCategoryRow(
     category: SettingsHubCategory,
-    onOpenCategory: (String) -> Unit,
+    onOpenCategory: (ComposeSettingsPage) -> Unit,
 ) {
     val context = LocalContext.current
     SettingsHubRow(
         title = context.getString(category.titleRes),
         summary = context.getString(category.summaryRes),
         tag = category.tag,
-        onClick = { onOpenCategory(category.fragmentClass) },
+        onClick = { onOpenCategory(category.page) },
     )
 }
 
@@ -607,6 +615,317 @@ private fun SettingsSectionHeader(title: String) {
         fontWeight = FontWeight.Bold,
         letterSpacing = 1.1.sp,
         modifier = Modifier.padding(top = 18.dp, bottom = 2.dp),
+    )
+}
+
+/** Generic renderer for the Compose-native preference lists (Photo, Video, controls, remote). */
+@Composable
+private fun SettingsItemsScreen(
+    title: String,
+    subtitle: String?,
+    testTag: String,
+    tagPrefix: String,
+    items: List<SettingsItem>,
+    onChoice: (String, String) -> Unit,
+    onToggle: (String, Boolean) -> Unit,
+    onText: (String, String) -> Unit,
+    onStep: (String, Int) -> Unit,
+    onAction: (String) -> Unit,
+    onBack: () -> Unit,
+) {
+    val context = LocalContext.current
+    var editing by remember { mutableStateOf<SettingsText?>(null) }
+    var editValue by remember { mutableStateOf("") }
+    Surface(
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag(testTag),
+        color = OcHubBackground,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 28.dp),
+        ) {
+            SettingsScreenHeader(title = title, subtitle = subtitle, onBack = onBack)
+            for (item in items) {
+                when (item) {
+                    is SettingsItem.Section -> SettingsSectionHeader(item.title)
+                    is SettingsItem.Choice -> PreviewChoiceCard(
+                        choice = item.choice,
+                        tagPrefix = tagPrefix,
+                        onChoice = onChoice,
+                    )
+                    is SettingsItem.Toggle -> SettingsToggleRow(
+                        toggle = item.toggle,
+                        tagPrefix = tagPrefix,
+                        onToggle = onToggle,
+                    )
+                    is SettingsItem.Text -> SettingsActionRow(
+                        title = item.field.title,
+                        summary = item.field.summary,
+                        tag = "${tagPrefix}_text_${item.field.key}",
+                        onClick = {
+                            editValue = item.field.value
+                            editing = item.field
+                        },
+                    )
+                    is SettingsItem.Stepper -> SettingsStepperRow(
+                        stepper = item.stepper,
+                        tagPrefix = tagPrefix,
+                        onStep = onStep,
+                    )
+                    is SettingsItem.Action -> SettingsActionRow(
+                        title = item.action.title,
+                        summary = item.action.summary,
+                        tag = "${tagPrefix}_action_${item.action.key}",
+                        onClick = { onAction(item.action.key) },
+                        enabled = item.action.enabled,
+                    )
+                }
+            }
+        }
+    }
+    val field = editing
+    if (field != null) {
+        AlertDialog(
+            onDismissRequest = { editing = null },
+            title = { Text(field.title) },
+            text = {
+                Column {
+                    Text(
+                        text = field.dialogMessage,
+                        color = OcTextSecondary,
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedTextField(
+                        value = editValue,
+                        onValueChange = { editValue = it },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("${tagPrefix}_text_input"),
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onText(field.key, editValue)
+                        editing = null
+                    },
+                    modifier = Modifier.testTag("${tagPrefix}_text_ok"),
+                ) {
+                    Text(context.getString(R.string.ocui_settings_dialog_ok))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { editing = null },
+                    modifier = Modifier.testTag("${tagPrefix}_text_cancel"),
+                ) {
+                    Text(context.getString(android.R.string.cancel))
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun SettingsStepperRow(
+    stepper: SettingsStepper,
+    tagPrefix: String,
+    onStep: (String, Int) -> Unit,
+) {
+    var index = stepper.values.indexOf(stepper.selectedValue)
+    if (index < 0) index = 0
+    val entry = stepper.entries.getOrNull(index) ?: stepper.selectedValue
+    val canPrev = stepper.enabled && index > 0
+    val canNext = stepper.enabled && index < stepper.values.lastIndex
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 8.dp)
+            .alpha(if (stepper.enabled) 1f else 0.45f),
+    ) {
+        MoreStepperRow(
+            label = stepper.title,
+            value = entry,
+            canPrev = canPrev,
+            canNext = canNext,
+            onPrev = { onStep(stepper.key, -1) },
+            onNext = { onStep(stepper.key, 1) },
+            tag = "${tagPrefix}_step_${stepper.key}",
+        )
+    }
+}
+
+/** Compose-native replacement for the legacy Photo settings category. */
+@Composable
+private fun PhotoSettingsScreen(
+    state: CameraScreenState,
+    bridge: CameraScreenBridge,
+    onBack: () -> Unit,
+) {
+    val context = LocalContext.current
+    var showRawInfo by remember { mutableStateOf(false) }
+    SettingsItemsScreen(
+        title = context.getString(R.string.ocui_settings_photo),
+        subtitle = context.getString(R.string.ocui_settings_photo_summary),
+        testTag = "settings_photo",
+        tagPrefix = "photo",
+        items = state.photoItems,
+        onChoice = { key, value ->
+            if (key == PreferenceKeys.RawPreferenceKey &&
+                (value == "preference_raw_yes" || value == "preference_raw_only") &&
+                !bridge.hasRawInfoBeenShown()
+            ) {
+                showRawInfo = true
+            }
+            bridge.setPhotoChoice(key, value)
+        },
+        onToggle = { key, checked -> bridge.setPhotoToggle(key, checked) },
+        onText = { key, text -> bridge.setPhotoText(key, text) },
+        onStep = { key, delta -> bridge.stepPhotoStepper(key, delta) },
+        onAction = {},
+        onBack = onBack,
+    )
+    if (showRawInfo) {
+        AlertDialog(
+            onDismissRequest = { showRawInfo = false },
+            title = { Text(context.getString(R.string.preference_raw)) },
+            text = { Text(context.getString(R.string.raw_info)) },
+            confirmButton = {
+                TextButton(
+                    onClick = { showRawInfo = false },
+                    modifier = Modifier.testTag("photo_raw_info_ok"),
+                ) {
+                    Text(context.getString(R.string.ocui_settings_dialog_ok))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        bridge.markRawInfoShown()
+                        showRawInfo = false
+                    },
+                    modifier = Modifier.testTag("photo_raw_info_dont_show"),
+                ) {
+                    Text(context.getString(R.string.dont_show_again))
+                }
+            },
+        )
+    }
+}
+
+/** Compose-native replacement for the legacy Video settings category. */
+@Composable
+private fun VideoSettingsScreen(
+    state: CameraScreenState,
+    bridge: CameraScreenBridge,
+    onBack: () -> Unit,
+) {
+    val context = LocalContext.current
+    SettingsItemsScreen(
+        title = context.getString(R.string.ocui_settings_video),
+        subtitle = context.getString(R.string.ocui_settings_video_summary),
+        testTag = "settings_video",
+        tagPrefix = "video",
+        items = state.videoItems,
+        onChoice = { key, value -> bridge.setVideoChoice(key, value) },
+        onToggle = { key, checked -> bridge.setVideoToggle(key, checked) },
+        onText = { _, _ -> },
+        onStep = { key, delta -> bridge.stepVideoStepper(key, delta) },
+        onAction = {},
+        onBack = onBack,
+    )
+}
+
+/** Compose-native replacement for the legacy Camera controls settings category. */
+@Composable
+private fun ControlsSettingsScreen(
+    state: CameraScreenState,
+    bridge: CameraScreenBridge,
+    onOpenRemoteControl: () -> Unit,
+    onBack: () -> Unit,
+) {
+    val context = LocalContext.current
+    var showCalibrate by remember { mutableStateOf(false) }
+    SettingsItemsScreen(
+        title = context.getString(R.string.ocui_settings_controls),
+        subtitle = context.getString(R.string.ocui_settings_controls_summary),
+        testTag = "settings_controls",
+        tagPrefix = "controls",
+        items = state.controlsItems,
+        onChoice = { key, value -> bridge.setControlsChoice(key, value) },
+        onToggle = { key, checked -> bridge.setControlsToggle(key, checked) },
+        onText = { key, text -> bridge.setControlsText(key, text) },
+        onStep = { key, delta -> bridge.stepControlsStepper(key, delta) },
+        onAction = { key ->
+            when (key) {
+                PreferenceKeys.SaveLocationPreferenceKey -> bridge.openSaveLocationPicker()
+                "preference_calibrate_level" -> showCalibrate = true
+                "preference_screen_remote_control" -> onOpenRemoteControl()
+            }
+        },
+        onBack = onBack,
+    )
+    if (showCalibrate) {
+        AlertDialog(
+            onDismissRequest = { showCalibrate = false },
+            modifier = Modifier.testTag("controls_calibrate_dialog"),
+            title = { Text(context.getString(R.string.preference_calibrate_level)) },
+            text = { Text(context.getString(R.string.preference_calibrate_level_dialog)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showCalibrate = false
+                        bridge.calibrateLevelAngle()
+                    },
+                    modifier = Modifier.testTag("controls_calibrate_confirm"),
+                ) {
+                    Text(context.getString(R.string.preference_calibrate_level_calibrate))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        showCalibrate = false
+                        bridge.resetLevelAngleCalibration()
+                    },
+                    modifier = Modifier.testTag("controls_calibrate_reset"),
+                ) {
+                    Text(context.getString(R.string.preference_calibrate_level_reset))
+                }
+            },
+        )
+    }
+}
+
+/** Compose-native replacement for the nested Bluetooth LE remote control screen. */
+@Composable
+private fun RemoteControlSettingsScreen(
+    state: CameraScreenState,
+    bridge: CameraScreenBridge,
+    onBack: () -> Unit,
+) {
+    val context = LocalContext.current
+    SettingsItemsScreen(
+        title = context.getString(R.string.preference_screen_remote_control),
+        subtitle = context.getString(R.string.preference_enable_remote_summary),
+        testTag = "settings_remote_control",
+        tagPrefix = "remote",
+        items = state.remoteItems,
+        onChoice = { key, value -> bridge.setRemoteChoice(key, value) },
+        onToggle = { key, checked -> bridge.setRemoteToggle(key, checked) },
+        onText = { _, _ -> },
+        onStep = { _, _ -> },
+        onAction = { key -> bridge.onRemoteAction(key) },
+        onBack = onBack,
     )
 }
 
@@ -1059,13 +1378,14 @@ private fun PreviewChoiceCard(
                     .height(38.dp)
                     .clip(RoundedCornerShape(10.dp))
                     .background(if (selected) OcAccent else Color.Transparent)
-                    .clickable(enabled = !selected, role = Role.RadioButton) {
+                    .clickable(enabled = choice.enabled && !selected, role = Role.RadioButton) {
                         onChoice(choice.key, value)
                     }
                     .semantics {
                         contentDescription = "${choice.title}: $entry"
                         this.selected = selected
                     }
+                    .alpha(if (choice.enabled) 1f else 0.45f)
                     .testTag("${tagPrefix}_choice_${choice.key}_$value")
                     .padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,

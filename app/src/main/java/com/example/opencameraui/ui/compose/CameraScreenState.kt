@@ -3,6 +3,7 @@ package com.example.opencameraui.ui.compose
 import android.content.Context
 import android.content.SharedPreferences
 import android.hardware.camera2.CameraExtensionCharacteristics
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.preference.PreferenceManager
@@ -18,6 +19,7 @@ import net.sourceforge.opencamera.PreferenceKeys
 import net.sourceforge.opencamera.R
 import net.sourceforge.opencamera.cameracontroller.CameraController
 import net.sourceforge.opencamera.preview.Preview
+import net.sourceforge.opencamera.remotecontrol.DeviceScanner
 
 /** One photo mode choice shown in the Compose More sheet. */
 data class PhotoModeOption(
@@ -44,6 +46,7 @@ data class SettingsChoice(
     val entries: List<String>,
     val values: List<String>,
     val selectedValue: String,
+    val enabled: Boolean = true,
 )
 
 /** One on/off UI preference shown on the Compose-native On-screen GUI settings screen. */
@@ -54,6 +57,43 @@ data class SettingsToggle(
     val checked: Boolean,
     val enabled: Boolean = true,
 )
+
+/** One text-entry preference (legacy MyEditTextPreference) shown in a Compose dialog. */
+data class SettingsText(
+    val key: String,
+    val title: String,
+    val summary: String,
+    val value: String,
+    val dialogMessage: String,
+)
+
+/** One array seek-bar preference (quality, gamma, font size, noise sensitivity). */
+data class SettingsStepper(
+    val key: String,
+    val title: String,
+    val entries: List<String>,
+    val values: List<String>,
+    val selectedValue: String,
+    val enabled: Boolean = true,
+)
+
+/** One action row (opens a dialog, chooser or nested screen). */
+data class SettingsAction(
+    val key: String,
+    val title: String,
+    val summary: String,
+    val enabled: Boolean = true,
+)
+
+/** One entry in a Compose-native preference list, preserving legacy XML ordering. */
+sealed class SettingsItem {
+    data class Section(val title: String) : SettingsItem()
+    data class Choice(val choice: SettingsChoice) : SettingsItem()
+    data class Toggle(val toggle: SettingsToggle) : SettingsItem()
+    data class Text(val field: SettingsText) : SettingsItem()
+    data class Stepper(val stepper: SettingsStepper) : SettingsItem()
+    data class Action(val action: SettingsAction) : SettingsItem()
+}
 
 /** Immutable state polled from the camera engine for the modern Compose camera screen. */
 data class CameraScreenState(
@@ -89,6 +129,10 @@ data class CameraScreenState(
     val ghostImageAlpha: Int = 50,
     val locationToggles: List<SettingsToggle> = emptyList(),
     val cameraApiChoice: SettingsChoice? = null,
+    val photoItems: List<SettingsItem> = emptyList(),
+    val videoItems: List<SettingsItem> = emptyList(),
+    val controlsItems: List<SettingsItem> = emptyList(),
+    val remoteItems: List<SettingsItem> = emptyList(),
     val timerEntries: List<String> = emptyList(),
     val timerIndex: Int = 0,
     val repeatEntries: List<String> = emptyList(),
@@ -135,10 +179,129 @@ class CameraScreenBridge(
     private val immersiveEntries = activity.resources.getStringArray(R.array.preference_immersive_mode_entries).toList()
     private val immersiveValues = activity.resources.getStringArray(R.array.preference_immersive_mode_values).toList()
 
+    // Static preference arrays for the Compose-native Photo / Video / Camera controls screens.
+    private val photoOptimiseFocusEntries = activity.resources.getStringArray(R.array.preference_photo_optimise_focus_entries).toList()
+    private val photoOptimiseFocusValues = activity.resources.getStringArray(R.array.preference_photo_optimise_focus_values).toList()
+    private val savePreshotsEntries = activity.resources.getStringArray(R.array.preference_save_preshots_entries).toList()
+    private val savePreshotsValues = activity.resources.getStringArray(R.array.preference_save_preshots_values).toList()
+    private val qualityEntries = (1..100).map { "$it%" }
+    private val qualityValues = (1..100).map { it.toString() }
+    private val imageFormatEntries = activity.resources.getStringArray(R.array.preference_image_format_entries).toList()
+    private val imageFormatValues = activity.resources.getStringArray(R.array.preference_image_format_values).toList()
+    private val imageFormatEntriesNoJpegR = activity.resources.getStringArray(R.array.preference_image_format_entries_nojpegr).toList()
+    private val imageFormatValuesNoJpegR = activity.resources.getStringArray(R.array.preference_image_format_values_nojpegr).toList()
+    private val rawEntries = activity.resources.getStringArray(R.array.preference_raw_entries).toList()
+    private val rawValues = activity.resources.getStringArray(R.array.preference_raw_values).toList()
+    private val nrSaveEntries = activity.resources.getStringArray(R.array.preference_nr_save_entries).toList()
+    private val nrSaveValues = activity.resources.getStringArray(R.array.preference_nr_save_values).toList()
+    private val hdrTonemappingEntries = activity.resources.getStringArray(R.array.preference_hdr_tonemapping_entries).toList()
+    private val hdrTonemappingValues = activity.resources.getStringArray(R.array.preference_hdr_tonemapping_values).toList()
+    private val hdrContrastEntries = activity.resources.getStringArray(R.array.preference_hdr_contrast_enhancement_entries).toList()
+    private val hdrContrastValues = activity.resources.getStringArray(R.array.preference_hdr_contrast_enhancement_values).toList()
+    private val expoBracketingNImagesEntries = activity.resources.getStringArray(R.array.preference_expo_bracketing_n_images_entries).toList()
+    private val expoBracketingNImagesValues = activity.resources.getStringArray(R.array.preference_expo_bracketing_n_images_values).toList()
+    private val expoBracketingStopsEntries = activity.resources.getStringArray(R.array.preference_expo_bracketing_stops_entries).toList()
+    private val expoBracketingStopsValues = activity.resources.getStringArray(R.array.preference_expo_bracketing_stops_values).toList()
+    private val panoramaCropEntries = activity.resources.getStringArray(R.array.preference_panorama_crop_entries).toList()
+    private val panoramaCropValues = activity.resources.getStringArray(R.array.preference_panorama_crop_values).toList()
+    private val panoramaSaveEntries = activity.resources.getStringArray(R.array.preference_panorama_save_entries).toList()
+    private val panoramaSaveValues = activity.resources.getStringArray(R.array.preference_panorama_save_values).toList()
+    private val frontCameraMirrorEntries = activity.resources.getStringArray(R.array.preference_front_camera_mirror_entries).toList()
+    private val frontCameraMirrorValues = activity.resources.getStringArray(R.array.preference_front_camera_mirror_values).toList()
+    private val removeDeviceExifEntries = activity.resources.getStringArray(R.array.preference_remove_device_exif_entries).toList()
+    private val removeDeviceExifValues = activity.resources.getStringArray(R.array.preference_remove_device_exif_values).toList()
+    private val stampEntries = activity.resources.getStringArray(R.array.preference_stamp_entries).toList()
+    private val stampValues = activity.resources.getStringArray(R.array.preference_stamp_values).toList()
+    private val stampDateFormatEntries = activity.resources.getStringArray(R.array.preference_stamp_dateformat_entries).toList()
+    private val stampDateFormatValues = activity.resources.getStringArray(R.array.preference_stamp_dateformat_values).toList()
+    private val stampTimeFormatEntries = activity.resources.getStringArray(R.array.preference_stamp_timeformat_entries).toList()
+    private val stampTimeFormatValues = activity.resources.getStringArray(R.array.preference_stamp_timeformat_values).toList()
+    private val stampGpsFormatEntries = activity.resources.getStringArray(R.array.preference_stamp_gpsformat_entries).toList()
+    private val stampGpsFormatValues = activity.resources.getStringArray(R.array.preference_stamp_gpsformat_values).toList()
+    private val unitsDistanceEntries = activity.resources.getStringArray(R.array.preference_units_distance_entries).toList()
+    private val unitsDistanceValues = activity.resources.getStringArray(R.array.preference_units_distance_values).toList()
+    private val stampFontSizeEntries = activity.resources.getStringArray(R.array.preference_stamp_fontsize_entries).toList()
+    private val stampFontSizeValues = activity.resources.getStringArray(R.array.preference_stamp_fontsize_values).toList()
+    private val angleHighlightColorEntries = activity.resources.getStringArray(R.array.preference_angle_highlight_color_entries).toList()
+    private val angleHighlightColorValues = activity.resources.getStringArray(R.array.preference_angle_highlight_color_values).toList()
+    private val stampStyleEntries = activity.resources.getStringArray(R.array.preference_stamp_style_entries).toList()
+    private val stampStyleValues = activity.resources.getStringArray(R.array.preference_stamp_style_values).toList()
+    private val touchCaptureEntries = activity.resources.getStringArray(R.array.preference_touch_capture_entries).toList()
+    private val touchCaptureValues = activity.resources.getStringArray(R.array.preference_touch_capture_values).toList()
+    private val volumeKeysEntries = activity.resources.getStringArray(R.array.preference_volume_keys_entries).toList()
+    private val volumeKeysValues = activity.resources.getStringArray(R.array.preference_volume_keys_values).toList()
+    private val audioControlEntries = activity.resources.getStringArray(R.array.preference_audio_control_entries).toList()
+    private val audioControlValues = activity.resources.getStringArray(R.array.preference_audio_control_values).toList()
+    private val audioNoiseSensitivityEntries = activity.resources.getStringArray(R.array.preference_audio_noise_control_sensitivity_entries).toList()
+    private val audioNoiseSensitivityValues = activity.resources.getStringArray(R.array.preference_audio_noise_control_sensitivity_values).toList()
+    private val lockOrientationEntries = activity.resources.getStringArray(R.array.preference_lock_orientation_entries).toList()
+    private val lockOrientationValues = activity.resources.getStringArray(R.array.preference_lock_orientation_values).toList()
+    private val zuluTimeEntries = activity.resources.getStringArray(R.array.preference_save_zulu_time_entries).toList()
+    private val zuluTimeValues = activity.resources.getStringArray(R.array.preference_save_zulu_time_values).toList()
+    private val galleryEntries = activity.resources.getStringArray(R.array.preference_gallery_entries).toList()
+    private val galleryValues = activity.resources.getStringArray(R.array.preference_gallery_values).toList()
+    private val remoteTypeEntries = activity.resources.getStringArray(R.array.preference_remote_type_entries).toList()
+    private val remoteTypeValues = activity.resources.getStringArray(R.array.preference_remote_type_values).toList()
+    private val remoteVideoModeEntries = activity.resources.getStringArray(R.array.preference_remote_video_mode_entries).toList()
+    private val remoteVideoModeValues = activity.resources.getStringArray(R.array.preference_remote_video_mode_values).toList()
+    private val videoOutputFormatEntries = activity.resources.getStringArray(R.array.preference_video_output_format_entries).toList()
+    private val videoOutputFormatValues = activity.resources.getStringArray(R.array.preference_video_output_format_values).toList()
+    private val videoLogEntries = activity.resources.getStringArray(R.array.preference_video_log_entries).toList()
+    private val videoLogValues = activity.resources.getStringArray(R.array.preference_video_log_values).toList()
+    private val videoProfileGammaEntries = activity.resources.getStringArray(R.array.preference_video_profile_gamma_entries).toList()
+    private val videoProfileGammaValues = activity.resources.getStringArray(R.array.preference_video_profile_gamma_values).toList()
+    private val videoMaxDurationEntries = activity.resources.getStringArray(R.array.preference_video_max_duration_entries).toList()
+    private val videoMaxDurationValues = activity.resources.getStringArray(R.array.preference_video_max_duration_values).toList()
+    private val videoRestartEntries = activity.resources.getStringArray(R.array.preference_video_restart_entries).toList()
+    private val videoRestartValues = activity.resources.getStringArray(R.array.preference_video_restart_values).toList()
+    private val videoMaxFilesizeEntries = activity.resources.getStringArray(R.array.preference_video_max_filesize_entries).toList()
+    private val videoMaxFilesizeValues = activity.resources.getStringArray(R.array.preference_video_max_filesize_values).toList()
+    private val recordAudioSrcEntries = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
+        activity.resources.getStringArray(R.array.preference_record_audio_src_entries_preandroid7).toList()
+    } else {
+        activity.resources.getStringArray(R.array.preference_record_audio_src_entries).toList()
+    }
+    private val recordAudioSrcValues = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
+        activity.resources.getStringArray(R.array.preference_record_audio_src_values_preandroid7).toList()
+    } else {
+        activity.resources.getStringArray(R.array.preference_record_audio_src_values).toList()
+    }
+    private val recordAudioChannelsEntries = activity.resources.getStringArray(R.array.preference_record_audio_channels_entries).toList()
+    private val recordAudioChannelsValues = activity.resources.getStringArray(R.array.preference_record_audio_channels_values).toList()
+    private val videoSubtitleEntries = activity.resources.getStringArray(R.array.preference_video_subtitle_entries).toList()
+    private val videoSubtitleValues = activity.resources.getStringArray(R.array.preference_video_subtitle_values).toList()
+    private val videoBitrateEntries = activity.resources.getStringArray(R.array.preference_video_bitrate_entries).toList()
+    private val videoBitrateValues = activity.resources.getStringArray(R.array.preference_video_bitrate_values).toList()
+
     // Resolution stepper: keep the last known size list so the row does not disappear while the
     // camera controller is briefly null during reconfiguration. The delayed settings update
     // debounces rapid stepper taps, mirroring the legacy PopupView resolution stepper.
     private var cachedResolutionSizes: List<CameraController.Size> = emptyList()
+    private var cachedCameraId = 0
+    private var cachedCameraEverReady = false
+    private var cachedPhotoResolutionSizes: List<CameraController.Size> = emptyList()
+    private var cachedVideoQualityEntries: List<String> = emptyList()
+    private var cachedVideoQualityValues: List<String> = emptyList()
+    private var cachedVideoFpsEntries: List<String> = emptyList()
+    private var cachedVideoFpsValues: List<String> = emptyList()
+    private var cachedSupportsOptimiseFocusLatency = false
+    private var cachedSupportsPreShots = false
+    private var cachedSupportsRaw = false
+    private var cachedSupportsBurstRaw = false
+    private var cachedSupportsNoiseReduction = false
+    private var cachedSupportsHDR = false
+    private var cachedSupportsExpoBracketing = false
+    private var cachedMaxExpoBracketingNImages = 3
+    private var cachedSupportsPanorama = false
+    private var cachedSupportsJpegR = false
+    private var cachedSupportsVideoStabilization = false
+    private var cachedSupportsTonemapCurve = false
+    private var cachedSupportsPhotoVideoRecording = false
+    private var cachedCanDisableShutterSound = false
+    private var cachedSupportsForceVideo4K = false
+    private var cachedSaveLocationUsingSaf: Boolean? = null
+    private var cachedSaveLocationValue: String? = null
+    private var cachedSaveLocationDisplay: String = ""
     private val resolutionHandler = Handler(Looper.getMainLooper())
     private val resolutionApplyRunnable = Runnable {
         if (!activity.isFinishing && !activity.isDestroyed) {
@@ -147,7 +310,7 @@ class CameraScreenBridge(
     }
 
     private fun resolutionKey(): String = PreferenceKeys.getResolutionPreferenceKey(
-        preview.getCameraId(),
+        cachedCameraId,
         activity.getApplicationInterface().getCameraIdSPhysicalPref(),
     )
 
@@ -285,10 +448,797 @@ class CameraScreenBridge(
     private var cachedEffectiveFormat: CaptureFormat? = null
     private var cachedRawAvailable: Boolean = true
 
+    private fun refreshCapabilities() {
+        if (preview.getCameraController() == null) return
+        cachedCameraEverReady = true
+        cachedSupportsOptimiseFocusLatency = activity.supportsOptimiseFocusLatency()
+        cachedSupportsPreShots = activity.supportsPreShots()
+        cachedSupportsRaw = preview.supportsRaw()
+        cachedSupportsBurstRaw = activity.supportsBurstRaw()
+        cachedSupportsNoiseReduction = activity.supportsNoiseReduction()
+        cachedSupportsHDR = activity.supportsHDR()
+        cachedSupportsExpoBracketing = activity.supportsExpoBracketing()
+        cachedMaxExpoBracketingNImages = preview.maxExpoBracketingNImages()
+        cachedSupportsPanorama = activity.supportsPanorama()
+        cachedSupportsJpegR = preview.supportsJpegR()
+        cachedSupportsVideoStabilization = preview.supportsVideoStabilization()
+        cachedSupportsTonemapCurve = preview.supportsTonemapCurve()
+        cachedSupportsPhotoVideoRecording = preview.supportsPhotoVideoRecording()
+        cachedCanDisableShutterSound = preview.canDisableShutterSound()
+        cachedSupportsForceVideo4K = activity.supportsForceVideo4K()
+    }
+
+    private fun saveLocationDisplay(prefs: SharedPreferences): String {
+        val usingSaf = prefs.getBoolean(PreferenceKeys.UsingSAFPreferenceKey, false)
+        val raw = if (usingSaf) {
+            prefs.getString(PreferenceKeys.SaveLocationSAFPreferenceKey, "") ?: ""
+        } else {
+            prefs.getString(PreferenceKeys.SaveLocationPreferenceKey, "OpenCamera") ?: "OpenCamera"
+        }
+        if (cachedSaveLocationUsingSaf != usingSaf || cachedSaveLocationValue != raw) {
+            cachedSaveLocationUsingSaf = usingSaf
+            cachedSaveLocationValue = raw
+            cachedSaveLocationDisplay = activity.getSaveLocationDisplay()
+        }
+        return cachedSaveLocationDisplay
+    }
+
+    private fun photoResolutionSizes(): List<CameraController.Size> {
+        if (preview.getCameraController() != null) {
+            val sizes = preview.getSupportedPictureSizes(false)
+            if (!sizes.isNullOrEmpty()) {
+                cachedPhotoResolutionSizes = sizes.toList()
+            }
+        }
+        return cachedPhotoResolutionSizes
+    }
+
+    private fun refreshVideoCaches(fpsValue: String) {
+        if (preview.getCameraController() == null) return
+        var qualities = preview.getSupportedVideoQuality(fpsValue)
+        if (qualities.isNullOrEmpty()) {
+            qualities = preview.getVideoQualityHander().getSupportedVideoQuality()
+        }
+        if (!qualities.isNullOrEmpty()) {
+            val descriptions = qualities.map { preview.getCamcorderProfileDescription(it) }
+            if (descriptions.any { it.isNotEmpty() }) {
+                cachedVideoQualityValues = qualities.toList()
+                cachedVideoQualityEntries = descriptions
+            }
+        }
+        val entries = ArrayList<String>()
+        val values = ArrayList<String>()
+        entries.add(activity.getString(R.string.preference_video_fps_default))
+        values.add("default")
+        val highSpeedSuffix = " [" + activity.getString(R.string.high_speed) + "]"
+        if (preview.usingCamera2API()) {
+            val candidates = intArrayOf(15, 24, 25, 30, 60, 96, 100, 120, 240)
+            for (fps in candidates) {
+                if (preview.fpsIsHighSpeed(fps.toString())) {
+                    entries.add("$fps$highSpeedSuffix")
+                    values.add(fps.toString())
+                } else if (preview.getVideoQualityHander().videoSupportsFrameRate(fps)) {
+                    entries.add(fps.toString())
+                    values.add(fps.toString())
+                }
+            }
+        } else {
+            val candidates = intArrayOf(15, 24, 25, 30, 60, 96, 100, 120)
+            for (fps in candidates) {
+                entries.add(fps.toString())
+                values.add(fps.toString())
+            }
+        }
+        cachedVideoFpsEntries = entries
+        cachedVideoFpsValues = values
+    }
+
+    private fun choiceItem(
+        prefs: SharedPreferences,
+        key: String,
+        titleRes: Int,
+        entries: List<String>,
+        values: List<String>,
+        default: String,
+        enabled: Boolean = true,
+    ): SettingsItem.Choice {
+        val selected = prefs.getString(key, default) ?: default
+        return SettingsItem.Choice(
+            SettingsChoice(key, activity.getString(titleRes), entries, values, selected, enabled),
+        )
+    }
+
+    private fun choiceItemWithTitle(
+        key: String,
+        title: String,
+        entries: List<String>,
+        values: List<String>,
+        selected: String,
+        enabled: Boolean = true,
+    ): SettingsItem.Choice = SettingsItem.Choice(SettingsChoice(key, title, entries, values, selected, enabled))
+
+    private fun toggleItem(
+        prefs: SharedPreferences,
+        key: String,
+        titleRes: Int,
+        summaryRes: Int,
+        defaultValue: Boolean,
+        enabled: Boolean = true,
+    ): SettingsItem.Toggle = SettingsItem.Toggle(
+        SettingsToggle(
+            key = key,
+            title = activity.getString(titleRes),
+            summary = activity.getString(summaryRes),
+            checked = prefs.getBoolean(key, defaultValue),
+            enabled = enabled,
+        ),
+    )
+
+    private fun textItem(
+        prefs: SharedPreferences,
+        key: String,
+        titleRes: Int,
+        summaryRes: Int,
+        defaultValue: String,
+    ): SettingsItem.Text {
+        val current = prefs.getString(key, defaultValue) ?: defaultValue
+        val summary = if (current == defaultValue) activity.getString(summaryRes) else current
+        return SettingsItem.Text(
+            SettingsText(
+                key = key,
+                title = activity.getString(titleRes),
+                summary = summary,
+                value = current,
+                dialogMessage = activity.getString(summaryRes),
+            ),
+        )
+    }
+
+    private fun stepperItem(
+        prefs: SharedPreferences,
+        key: String,
+        titleRes: Int,
+        entries: List<String>,
+        values: List<String>,
+        defaultValue: String,
+        enabled: Boolean = true,
+    ): SettingsItem.Stepper {
+        val stored = prefs.getString(key, defaultValue) ?: defaultValue
+        val selected = if (stored in values) stored else defaultValue
+        return SettingsItem.Stepper(
+            SettingsStepper(key, activity.getString(titleRes), entries, values, selected, enabled),
+        )
+    }
+
+    private fun buildPhotoItems(
+        prefs: SharedPreferences,
+        cameraId: Int,
+        physical: String?,
+    ): List<SettingsItem> {
+        val items = ArrayList<SettingsItem>()
+        val sizes = photoResolutionSizes()
+        if (sizes.isNotEmpty()) {
+            val entries = sizes.map {
+                "${it.width} x ${it.height} ${Preview.getAspectRatioMPString(activity.resources, it.width, it.height, it.supports_burst)}"
+            }
+            val values = sizes.map { "${it.width} ${it.height}" }
+            val resKey = PreferenceKeys.getResolutionPreferenceKey(cameraId, physical)
+            val saved = prefs.getString(resKey, "") ?: ""
+            val current = preview.getCurrentPictureSize()
+            val selected = if (saved.isNotEmpty()) saved else current?.let { "${it.width} ${it.height}" } ?: ""
+            items.add(
+                SettingsItem.Choice(
+                    SettingsChoice(resKey, activity.getString(R.string.preference_resolution), entries, values, selected),
+                ),
+            )
+        }
+        if (cachedSupportsOptimiseFocusLatency) {
+            items.add(
+                choiceItem(
+                    prefs, PreferenceKeys.OptimiseFocusPreferenceKey, R.string.preference_photo_optimise_focus,
+                    photoOptimiseFocusEntries, photoOptimiseFocusValues, "preference_photo_optimise_focus_latency",
+                ),
+            )
+        }
+        if (cachedSupportsPreShots) {
+            items.add(
+                choiceItem(
+                    prefs, PreferenceKeys.PreShotsPreferenceKey, R.string.preference_save_preshots,
+                    savePreshotsEntries, savePreshotsValues, "preference_save_preshots_off",
+                ),
+            )
+        }
+        items.add(
+            stepperItem(
+                prefs, PreferenceKeys.QualityPreferenceKey, R.string.preference_quality,
+                qualityEntries, qualityValues, "90",
+            ),
+        )
+        val jpegR = cachedSupportsJpegR
+        items.add(
+            choiceItem(
+                prefs, PreferenceKeys.ImageFormatPreferenceKey, R.string.preference_image_format,
+                if (jpegR) imageFormatEntries else imageFormatEntriesNoJpegR,
+                if (jpegR) imageFormatValues else imageFormatValuesNoJpegR,
+                "preference_image_format_jpeg",
+            ),
+        )
+        if (cachedSupportsRaw) {
+            items.add(
+                choiceItem(
+                    prefs, PreferenceKeys.RawPreferenceKey, R.string.preference_raw,
+                    rawEntries, rawValues, "preference_raw_no",
+                ),
+            )
+            if (cachedSupportsBurstRaw) {
+                items.add(
+                    toggleItem(
+                        prefs, PreferenceKeys.AllowRawForExpoBracketingPreferenceKey,
+                        R.string.preference_raw_expo_bracketing, R.string.preference_raw_expo_bracketing_summary, true,
+                    ),
+                )
+                items.add(
+                    toggleItem(
+                        prefs, PreferenceKeys.AllowRawForFocusBracketingPreferenceKey,
+                        R.string.preference_raw_focus_bracketing, R.string.preference_raw_focus_bracketing_summary, true,
+                    ),
+                )
+            }
+        }
+        if (cachedSupportsNoiseReduction) {
+            items.add(
+                choiceItem(
+                    prefs, PreferenceKeys.NRSaveExpoPreferenceKey, R.string.preference_nr_save,
+                    nrSaveEntries, nrSaveValues, "preference_nr_save_no",
+                ),
+            )
+        }
+        if (cachedSupportsHDR) {
+            items.add(
+                toggleItem(
+                    prefs, PreferenceKeys.HDRSaveExpoPreferenceKey, R.string.preference_hdr_save_expo,
+                    R.string.preference_hdr_save_expo_summary, false,
+                ),
+            )
+            items.add(
+                choiceItem(
+                    prefs, PreferenceKeys.HDRTonemappingPreferenceKey, R.string.preference_hdr_tonemapping,
+                    hdrTonemappingEntries, hdrTonemappingValues, "preference_hdr_tonemapping_default",
+                ),
+            )
+            items.add(
+                choiceItem(
+                    prefs, PreferenceKeys.HDRContrastEnhancementPreferenceKey,
+                    R.string.preference_hdr_contrast_enhancement,
+                    hdrContrastEntries, hdrContrastValues, "preference_hdr_contrast_enhancement_smart",
+                ),
+            )
+        }
+        val supportsExpo = cachedSupportsExpoBracketing
+        if (supportsExpo && cachedMaxExpoBracketingNImages > 3) {
+            items.add(
+                choiceItem(
+                    prefs, PreferenceKeys.ExpoBracketingNImagesPreferenceKey,
+                    R.string.preference_expo_bracketing_n_images,
+                    expoBracketingNImagesEntries, expoBracketingNImagesValues, "3",
+                ),
+            )
+        }
+        if (supportsExpo) {
+            items.add(
+                choiceItem(
+                    prefs, PreferenceKeys.ExpoBracketingStopsPreferenceKey,
+                    R.string.preference_expo_bracketing_stops,
+                    expoBracketingStopsEntries, expoBracketingStopsValues, "2",
+                ),
+            )
+        }
+        if (cachedSupportsPanorama) {
+            items.add(
+                choiceItem(
+                    prefs, PreferenceKeys.PanoramaCropPreferenceKey, R.string.preference_panorama_crop,
+                    panoramaCropEntries, panoramaCropValues, "preference_panorama_crop_on",
+                ),
+            )
+            items.add(
+                choiceItem(
+                    prefs, PreferenceKeys.PanoramaSaveExpoPreferenceKey, R.string.preference_panorama_save,
+                    panoramaSaveEntries, panoramaSaveValues, "preference_panorama_save_no",
+                ),
+            )
+        }
+        items.add(
+            choiceItem(
+                prefs, PreferenceKeys.FrontCameraMirrorKey, R.string.preference_front_camera_mirror,
+                frontCameraMirrorEntries, frontCameraMirrorValues, "preference_front_camera_mirror_no",
+            ),
+        )
+        items.add(
+            choiceItem(
+                prefs, PreferenceKeys.RemoveDeviceExifPreferenceKey, R.string.preference_remove_device_exif,
+                removeDeviceExifEntries, removeDeviceExifValues, "preference_remove_device_exif_off",
+            ),
+        )
+        items.add(SettingsItem.Section(activity.getString(R.string.preference_category_exif_tags)))
+        items.add(
+            textItem(
+                prefs, PreferenceKeys.ExifArtistPreferenceKey, R.string.preference_exif_artist,
+                R.string.preference_exif_artist_summary, "",
+            ),
+        )
+        items.add(
+            textItem(
+                prefs, PreferenceKeys.ExifCopyrightPreferenceKey, R.string.preference_exif_copyright,
+                R.string.preference_exif_copyright_summary, "",
+            ),
+        )
+        items.add(SettingsItem.Section(activity.getString(R.string.preference_category_stamp)))
+        items.add(
+            choiceItem(
+                prefs, PreferenceKeys.StampPreferenceKey, R.string.preference_stamp,
+                stampEntries, stampValues, "preference_stamp_no",
+            ),
+        )
+        items.add(
+            choiceItem(
+                prefs, PreferenceKeys.StampDateFormatPreferenceKey, R.string.preference_stamp_dateformat,
+                stampDateFormatEntries, stampDateFormatValues, "preference_stamp_dateformat_default",
+            ),
+        )
+        items.add(
+            choiceItem(
+                prefs, PreferenceKeys.StampTimeFormatPreferenceKey, R.string.preference_stamp_timeformat,
+                stampTimeFormatEntries, stampTimeFormatValues, "preference_stamp_timeformat_default",
+            ),
+        )
+        items.add(
+            choiceItem(
+                prefs, PreferenceKeys.StampGPSFormatPreferenceKey, R.string.preference_stamp_gpsformat,
+                stampGpsFormatEntries, stampGpsFormatValues, "preference_stamp_gpsformat_default",
+            ),
+        )
+        items.add(
+            choiceItem(
+                prefs, PreferenceKeys.UnitsDistancePreferenceKey, R.string.preference_units_distance,
+                unitsDistanceEntries, unitsDistanceValues, "preference_units_distance_m",
+            ),
+        )
+        items.add(
+            textItem(
+                prefs, PreferenceKeys.TextStampPreferenceKey, R.string.preference_textstamp,
+                R.string.preference_textstamp_summary, "",
+            ),
+        )
+        items.add(
+            stepperItem(
+                prefs, PreferenceKeys.StampFontSizePreferenceKey, R.string.preference_stamp_fontsize,
+                stampFontSizeEntries, stampFontSizeValues, "12",
+            ),
+        )
+        items.add(
+            choiceItem(
+                prefs, PreferenceKeys.StampFontColorPreferenceKey, R.string.preference_stamp_font_color,
+                angleHighlightColorEntries, angleHighlightColorValues, "#ffffff",
+            ),
+        )
+        items.add(
+            choiceItem(
+                prefs, PreferenceKeys.StampStyleKey, R.string.preference_stamp_style,
+                stampStyleEntries, stampStyleValues, "preference_stamp_style_shadowed",
+            ),
+        )
+        val debugItems = ArrayList<SettingsItem>()
+        if (preview.usingCamera2API()) {
+            debugItems.add(
+                toggleItem(
+                    prefs, PreferenceKeys.Camera2FakeFlashPreferenceKey, R.string.preference_camera2_fake_flash,
+                    R.string.preference_camera2_fake_flash_summary, false,
+                ),
+            )
+            debugItems.add(
+                toggleItem(
+                    prefs, PreferenceKeys.Camera2DummyCaptureHackPreferenceKey,
+                    R.string.preference_camera2_dummy_capture_hack,
+                    R.string.preference_camera2_dummy_capture_hack_summary, false,
+                ),
+            )
+            debugItems.add(
+                toggleItem(
+                    prefs, PreferenceKeys.Camera2FastBurstPreferenceKey, R.string.preference_camera2_fast_burst,
+                    R.string.preference_camera2_fast_burst_summary, true,
+                ),
+            )
+            if (cachedSupportsPhotoVideoRecording) {
+                debugItems.add(
+                    toggleItem(
+                        prefs, PreferenceKeys.Camera2PhotoVideoRecordingPreferenceKey,
+                        R.string.preference_camera2_photo_video_recording,
+                        R.string.preference_camera2_photo_video_recording_summary, true,
+                    ),
+                )
+            }
+        }
+        if (debugItems.isNotEmpty()) {
+            items.add(SettingsItem.Section(activity.getString(R.string.preference_category_debugging)))
+            items.addAll(debugItems)
+        }
+        return items
+    }
+
+    private fun buildVideoItems(
+        prefs: SharedPreferences,
+        videoQualityKey: String,
+        videoFpsKey: String,
+        isHighSpeed: Boolean,
+    ): List<SettingsItem> {
+        val items = ArrayList<SettingsItem>()
+        if (cachedVideoQualityValues.isNotEmpty()) {
+            val title = activity.getString(R.string.video_quality) + if (isHighSpeed) {
+                " [" + activity.getString(R.string.high_speed) + "]"
+            } else {
+                ""
+            }
+            val saved = prefs.getString(videoQualityKey, "") ?: ""
+            val current = preview.getVideoQualityHander().getCurrentVideoQuality() ?: ""
+            val selected = if (saved.isNotEmpty()) saved else current
+            items.add(
+                SettingsItem.Choice(
+                    SettingsChoice(videoQualityKey, title, cachedVideoQualityEntries, cachedVideoQualityValues, selected),
+                ),
+            )
+        }
+        if (cachedSupportsVideoStabilization) {
+            items.add(
+                toggleItem(
+                    prefs, PreferenceKeys.VideoStabilizationPreferenceKey, R.string.preference_video_stabilization,
+                    R.string.preference_video_stabilization_summary, false,
+                ),
+            )
+        }
+        var outputEntries = videoOutputFormatEntries
+        var outputValues = videoOutputFormatValues
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
+            val hevc = "preference_video_output_format_mpeg4_hevc"
+            val filtered = outputValues.zip(outputEntries).filter { it.first != hevc }
+            outputValues = filtered.map { it.first }
+            outputEntries = filtered.map { it.second }
+        }
+        items.add(
+            choiceItem(
+                prefs, PreferenceKeys.VideoFormatPreferenceKey, R.string.preference_video_output_format,
+                outputEntries, outputValues, "preference_video_output_format_default",
+            ),
+        )
+        val cameraOpen = cachedCameraEverReady
+        val videoLog = prefs.getString(PreferenceKeys.VideoLogPreferenceKey, "off") ?: "off"
+        if (cachedSupportsTonemapCurve || (!cameraOpen && videoLog != "off")) {
+            items.add(
+                choiceItem(
+                    prefs, PreferenceKeys.VideoLogPreferenceKey, R.string.preference_video_log,
+                    videoLogEntries, videoLogValues, "off",
+                ),
+            )
+            items.add(
+                stepperItem(
+                    prefs, PreferenceKeys.VideoProfileGammaPreferenceKey, R.string.preference_video_profile_gamma,
+                    videoProfileGammaEntries, videoProfileGammaValues, "2.2", enabled = videoLog == "gamma",
+                ),
+            )
+        }
+        items.add(
+            choiceItem(
+                prefs, PreferenceKeys.VideoMaxDurationPreferenceKey, R.string.preference_video_max_duration,
+                videoMaxDurationEntries, videoMaxDurationValues, "0",
+            ),
+        )
+        items.add(
+            choiceItem(
+                prefs, PreferenceKeys.VideoRestartPreferenceKey, R.string.preference_video_restart,
+                videoRestartEntries, videoRestartValues, "0",
+            ),
+        )
+        items.add(
+            choiceItem(
+                prefs, PreferenceKeys.VideoMaxFileSizePreferenceKey, R.string.preference_video_max_filesize,
+                videoMaxFilesizeEntries, videoMaxFilesizeValues, "0",
+            ),
+        )
+        items.add(
+            toggleItem(
+                prefs, PreferenceKeys.VideoRestartMaxFileSizePreferenceKey,
+                R.string.preference_video_restart_max_filesize,
+                R.string.preference_video_restart_max_filesize_summary, true,
+            ),
+        )
+        val recordAudio = prefs.getBoolean(PreferenceKeys.RecordAudioPreferenceKey, true)
+        items.add(
+            toggleItem(
+                prefs, PreferenceKeys.RecordAudioPreferenceKey, R.string.preference_record_audio,
+                R.string.preference_record_audio_summary, true,
+            ),
+        )
+        items.add(
+            choiceItem(
+                prefs, PreferenceKeys.RecordAudioSourcePreferenceKey, R.string.preference_record_audio_src,
+                recordAudioSrcEntries, recordAudioSrcValues, "audio_src_camcorder", enabled = recordAudio,
+            ),
+        )
+        items.add(
+            choiceItem(
+                prefs, PreferenceKeys.RecordAudioChannelsPreferenceKey, R.string.preference_record_audio_channels,
+                recordAudioChannelsEntries, recordAudioChannelsValues, "audio_default", enabled = recordAudio,
+            ),
+        )
+        items.add(
+            toggleItem(
+                prefs, PreferenceKeys.LockVideoPreferenceKey, R.string.preference_lock_video,
+                R.string.preference_lock_video_summary, false,
+            ),
+        )
+        items.add(
+            choiceItem(
+                prefs, PreferenceKeys.VideoSubtitlePref, R.string.preference_video_subtitle,
+                videoSubtitleEntries, videoSubtitleValues, "preference_video_subtitle_no",
+                enabled = activity.isVideoSubtitlePreferenceEnabled(),
+            ),
+        )
+        items.add(SettingsItem.Section(activity.getString(R.string.preference_category_debugging)))
+        items.add(
+            choiceItem(
+                prefs, PreferenceKeys.VideoBitratePreferenceKey, R.string.preference_video_bitrate,
+                videoBitrateEntries, videoBitrateValues, "default",
+            ),
+        )
+        val fpsEntries = cachedVideoFpsEntries.ifEmpty {
+            listOf(activity.getString(R.string.preference_video_fps_default))
+        }
+        val fpsValues = cachedVideoFpsValues.ifEmpty { listOf("default") }
+        val savedFps = prefs.getString(videoFpsKey, "default") ?: "default"
+        items.add(
+            choiceItemWithTitle(
+                videoFpsKey, activity.getString(R.string.preference_video_fps), fpsEntries, fpsValues, savedFps,
+            ),
+        )
+        if (cachedSupportsForceVideo4K && cachedVideoQualityValues.isNotEmpty()) {
+            items.add(
+                toggleItem(
+                    prefs, PreferenceKeys.ForceVideo4KPreferenceKey, R.string.preference_force_video_4k,
+                    R.string.preference_force_video_4k_summary, false,
+                ),
+            )
+        }
+        items.add(
+            toggleItem(
+                prefs, PreferenceKeys.VideoLowPowerCheckPreferenceKey, R.string.preference_video_low_power_check,
+                R.string.preference_video_low_power_check_summary, true,
+            ),
+        )
+        items.add(
+            toggleItem(
+                prefs, PreferenceKeys.VideoFlashPreferenceKey, R.string.preference_video_flash,
+                R.string.preference_video_flash_summary, false,
+            ),
+        )
+        return items
+    }
+
+    private fun buildControlsItems(prefs: SharedPreferences): List<SettingsItem> {
+        val items = ArrayList<SettingsItem>()
+        items.add(
+            choiceItem(
+                prefs, PreferenceKeys.TouchCapturePreferenceKey, R.string.preference_touch_capture,
+                touchCaptureEntries, touchCaptureValues, "none",
+            ),
+        )
+        items.add(
+            toggleItem(
+                prefs, PreferenceKeys.PausePreviewPreferenceKey, R.string.preference_pause_preview,
+                R.string.preference_pause_preview_summary, false,
+            ),
+        )
+        if (cachedCanDisableShutterSound) {
+            items.add(
+                toggleItem(
+                    prefs, PreferenceKeys.ShutterSoundPreferenceKey, R.string.preference_shutter_sound,
+                    R.string.preference_shutter_sound_summary, true,
+                ),
+            )
+        }
+        items.add(
+            toggleItem(
+                prefs, PreferenceKeys.TimerBeepPreferenceKey, R.string.preference_timer_beep,
+                R.string.preference_timer_beep_summary, true,
+            ),
+        )
+        items.add(
+            toggleItem(
+                prefs, PreferenceKeys.TimerSpeakPreferenceKey, R.string.preference_timer_speak,
+                R.string.preference_timer_speak_summary, false,
+            ),
+        )
+        items.add(
+            choiceItem(
+                prefs, PreferenceKeys.VolumeKeysPreferenceKey, R.string.preference_volume_keys,
+                volumeKeysEntries, volumeKeysValues, "volume_take_photo",
+            ),
+        )
+        val audioControl = prefs.getString(PreferenceKeys.AudioControlPreferenceKey, "none") ?: "none"
+        items.add(
+            choiceItem(
+                prefs, PreferenceKeys.AudioControlPreferenceKey, R.string.preference_audio_control,
+                audioControlEntries, audioControlValues, "none",
+            ),
+        )
+        items.add(
+            stepperItem(
+                prefs, PreferenceKeys.AudioNoiseControlSensitivityPreferenceKey,
+                R.string.preference_audio_noise_control_sensitivity,
+                audioNoiseSensitivityEntries, audioNoiseSensitivityValues, "0",
+                enabled = audioControl == "noise",
+            ),
+        )
+        if (DeviceScanner.useAndroid12BluetoothPermissions()) {
+            items.add(
+                SettingsItem.Action(
+                    SettingsAction(
+                        "preference_screen_remote_control",
+                        activity.getString(R.string.preference_screen_remote_control),
+                        activity.getString(R.string.preference_enable_remote_summary),
+                    ),
+                ),
+            )
+        }
+        items.add(
+            choiceItem(
+                prefs, PreferenceKeys.LockOrientationPreferenceKey, R.string.preference_lock_orientation,
+                lockOrientationEntries, lockOrientationValues, "none",
+            ),
+        )
+        val folder = saveLocationDisplay(prefs)
+        val saveLocationSummary = activity.getString(R.string.preference_save_location_summary) +
+            if (folder.isNotEmpty()) "\n$folder" else ""
+        items.add(
+            SettingsItem.Action(
+                SettingsAction(
+                    PreferenceKeys.SaveLocationPreferenceKey,
+                    activity.getString(R.string.preference_save_location),
+                    saveLocationSummary,
+                ),
+            ),
+        )
+        items.add(
+            toggleItem(
+                prefs, PreferenceKeys.UsingSAFPreferenceKey, R.string.preference_using_saf,
+                R.string.preference_using_saf_summary, false,
+            ),
+        )
+        items.add(
+            textItem(
+                prefs, PreferenceKeys.SavePhotoPrefixPreferenceKey, R.string.preference_save_photo_prefix,
+                R.string.preference_save_photo_prefix_summary, "IMG_",
+            ),
+        )
+        items.add(
+            textItem(
+                prefs, PreferenceKeys.SaveVideoPrefixPreferenceKey, R.string.preference_save_video_prefix,
+                R.string.preference_save_video_prefix_summary, "VID_",
+            ),
+        )
+        items.add(
+            choiceItem(
+                prefs, PreferenceKeys.SaveZuluTimePreferenceKey, R.string.preference_save_zulu_time,
+                zuluTimeEntries, zuluTimeValues, "local",
+            ),
+        )
+        items.add(
+            toggleItem(
+                prefs, PreferenceKeys.SaveIncludeMillisecondsPreferenceKey,
+                R.string.preference_save_include_milliseconds,
+                R.string.preference_save_include_milliseconds_summary, false,
+            ),
+        )
+        items.add(
+            toggleItem(
+                prefs, PreferenceKeys.AllowHapticFeedbackPreferenceKey, R.string.preference_allow_haptic_feedback,
+                R.string.preference_allow_haptic_feedback_summary, true,
+            ),
+        )
+        items.add(
+            toggleItem(
+                prefs, PreferenceKeys.ShowWhenLockedPreferenceKey, R.string.preference_show_when_locked,
+                R.string.preference_show_when_locked_summary, false,
+            ),
+        )
+        items.add(
+            toggleItem(
+                prefs, PreferenceKeys.StartupFocusPreferenceKey, R.string.preference_startup_focus,
+                R.string.preference_startup_focus_summary, true,
+            ),
+        )
+        items.add(
+            toggleItem(
+                prefs, PreferenceKeys.AllowLongPressPreferenceKey, R.string.preference_allow_long_press,
+                R.string.preference_allow_long_press_summary, true,
+            ),
+        )
+        items.add(
+            SettingsItem.Action(
+                SettingsAction(
+                    "preference_calibrate_level",
+                    activity.getString(R.string.preference_calibrate_level),
+                    activity.getString(R.string.preference_calibrate_level_summary),
+                ),
+            ),
+        )
+        items.add(SettingsItem.Section(activity.getString(R.string.preference_category_debugging)))
+        items.add(
+            choiceItem(
+                prefs, PreferenceKeys.GalleryPreferenceKey, R.string.preference_gallery,
+                galleryEntries, galleryValues, "preference_gallery_include_legacy",
+            ),
+        )
+        return items
+    }
+
+    private fun buildRemoteItems(prefs: SharedPreferences): List<SettingsItem> {
+        val items = ArrayList<SettingsItem>()
+        val enabled = prefs.getBoolean(PreferenceKeys.EnableRemote, false)
+        items.add(
+            toggleItem(
+                prefs, PreferenceKeys.EnableRemote, R.string.preference_enable_remote,
+                R.string.preference_enable_remote_summary, false,
+            ),
+        )
+        items.add(
+            choiceItem(
+                prefs, PreferenceKeys.RemoteType, R.string.preference_remote_type,
+                remoteTypeEntries, remoteTypeValues, "preference_remote_type_kraken", enabled = enabled,
+            ),
+        )
+        val remoteName = prefs.getString(PreferenceKeys.RemoteName, "none") ?: "none"
+        items.add(
+            SettingsItem.Action(
+                SettingsAction(
+                    PreferenceKeys.RemoteName,
+                    activity.getString(R.string.preference_select_remote),
+                    activity.getString(R.string.bluetooth_current_remote) + " " + remoteName,
+                    enabled = enabled,
+                ),
+            ),
+        )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            items.add(
+                choiceItem(
+                    prefs, PreferenceKeys.RemoteVideoMode, R.string.preference_remote_video_mode,
+                    remoteVideoModeEntries, remoteVideoModeValues, "preference_remote_video_mode_standard",
+                    enabled = enabled,
+                ),
+            )
+        }
+        items.add(
+            toggleItem(
+                prefs, PreferenceKeys.DimWhenDisconnectedPreferenceKey,
+                R.string.preference_remote_disconnect_screen_dim,
+                R.string.preference_remote_disconnect_screen_dim_summary, false, enabled = enabled,
+            ),
+        )
+        items.add(
+            toggleItem(
+                prefs, PreferenceKeys.WaterType, R.string.preference_water_type,
+                R.string.preference_water_type_summary, true, enabled = enabled,
+            ),
+        )
+        return items
+    }
+
     fun readState(): CameraScreenState {
         val context: Context = activity
         val controller = preview.getCameraController()
         val cameraReady = controller != null
+        if (cameraReady) {
+            cachedCameraId = preview.getCameraId()
+            refreshCapabilities()
+        }
         val isVideo = preview.isVideo()
         val selectedLens = activity.getSelectedBackLensId()
         val showLens = !isVideo && selectedLens != null
@@ -563,6 +1513,18 @@ class CameraScreenBridge(
         val gridPref = sharedPrefs.getString(PreferenceKeys.ShowGridPreferenceKey, "preference_grid_none")
             ?: "preference_grid_none"
         val gridIndex = gridValues.indexOf(gridPref).coerceAtLeast(0)
+        val physical = activity.getApplicationInterface().getCameraIdSPhysicalPref()
+        val fpsValue = activity.getApplicationInterface().getVideoFPSPref()
+        val videoHighSpeed = preview.fpsIsHighSpeed(fpsValue)
+        val videoQualityKey = PreferenceKeys.getVideoQualityPreferenceKey(cachedCameraId, physical, videoHighSpeed)
+        val videoFpsKey = PreferenceKeys.getVideoFPSPreferenceKey(cachedCameraId, physical)
+        if (cameraReady) {
+            refreshVideoCaches(fpsValue)
+        }
+        val photoItems = buildPhotoItems(sharedPrefs, cachedCameraId, physical)
+        val videoItems = buildVideoItems(sharedPrefs, videoQualityKey, videoFpsKey, videoHighSpeed)
+        val controlsItems = buildControlsItems(sharedPrefs)
+        val remoteItems = buildRemoteItems(sharedPrefs)
         return CameraScreenState(
             ready = cameraReady,
             isVideo = isVideo,
@@ -596,6 +1558,10 @@ class CameraScreenBridge(
             ghostImageAlpha = ghostImageAlpha,
             locationToggles = locationToggles,
             cameraApiChoice = cameraApiChoice,
+            photoItems = photoItems,
+            videoItems = videoItems,
+            controlsItems = controlsItems,
+            remoteItems = remoteItems,
             timerEntries = timerEntries,
             timerIndex = timerIndex,
             repeatEntries = repeatEntries,
@@ -631,9 +1597,6 @@ class CameraScreenBridge(
     fun openGallery() = activity.clickedGallery(null)
 
     fun openSettings() = activity.clickedSettings(null)
-
-    /** Opens a single legacy preference sub-screen hosted by [PreferenceSubHostFragment]. */
-    fun openSettingsSubScreen(fragmentClassName: String) = activity.openSettingsSubScreen(fragmentClassName)
 
     fun togglePopup() = activity.clickedPopupSettings(null)
 
@@ -876,10 +1839,259 @@ class CameraScreenBridge(
                 // Mirrors the legacy settings close path for UI-only preferences: refresh the
                 // on-screen icon state, legacy layout and cached preview settings without
                 // reopening the camera.
-                activity.getMainUI().getOnScreenIcons().updateOnScreenIcons()
-                activity.getMainUI().layoutUI()
-                activity.getApplicationInterface().getDrawPreview().updateSettings()
+                refreshUiForSettingsChange()
             }
+        }
+    }
+
+    // ----- Compose-native Photo settings --------------------------------------------------
+
+    private fun refreshUiForSettingsChange() {
+        activity.getMainUI().getOnScreenIcons().updateOnScreenIcons()
+        activity.getMainUI().layoutUI()
+        activity.getApplicationInterface().getDrawPreview().updateSettings()
+    }
+
+    private fun stepListPreference(
+        prefs: SharedPreferences,
+        key: String,
+        values: List<String>,
+        default: String,
+        delta: Int,
+    ): Boolean {
+        if (values.isEmpty()) return false
+        val stored = prefs.getString(key, default) ?: default
+        var index = values.indexOf(stored)
+        if (index < 0) index = values.indexOf(default).coerceAtLeast(0)
+        val next = (index + delta).coerceIn(0, values.lastIndex)
+        if (next == index) return false
+        prefs.edit().putString(key, values[next]).apply()
+        return true
+    }
+
+    fun setPhotoChoice(key: String, value: String) {
+        val prefs = PreferenceManager.getDefaultSharedPreferences(activity)
+        if (prefs.getString(key, null) == value) return
+        prefs.edit().putString(key, value).apply()
+        applyPhotoPreferenceChange(key)
+    }
+
+    fun setPhotoToggle(key: String, checked: Boolean) {
+        val prefs = PreferenceManager.getDefaultSharedPreferences(activity)
+        prefs.edit().putBoolean(key, checked).apply()
+        applyPhotoPreferenceChange(key)
+    }
+
+    fun setPhotoText(key: String, text: String) {
+        val prefs = PreferenceManager.getDefaultSharedPreferences(activity)
+        if (prefs.getString(key, null) == text) return
+        prefs.edit().putString(key, text).apply()
+        refreshUiForSettingsChange()
+    }
+
+    fun stepPhotoStepper(key: String, delta: Int) {
+        val prefs = PreferenceManager.getDefaultSharedPreferences(activity)
+        val changed = when (key) {
+            PreferenceKeys.QualityPreferenceKey -> stepListPreference(
+                prefs, key, qualityValues, "90", delta,
+            )
+            PreferenceKeys.StampFontSizePreferenceKey -> stepListPreference(
+                prefs, key, stampFontSizeValues, "12", delta,
+            )
+            else -> false
+        }
+        if (changed) applyPhotoPreferenceChange(key)
+    }
+
+    fun hasRawInfoBeenShown(): Boolean = PreferenceManager.getDefaultSharedPreferences(activity)
+        .contains(PreferenceKeys.RawInfoPreferenceKey)
+
+    fun markRawInfoShown() {
+        PreferenceManager.getDefaultSharedPreferences(activity).edit()
+            .putBoolean(PreferenceKeys.RawInfoPreferenceKey, true).apply()
+    }
+
+    private fun applyPhotoPreferenceChange(key: String) {
+        val cameraUpdate = key.startsWith("camera_resolution_") ||
+            key == "preference_resolution" ||
+            key == PreferenceKeys.OptimiseFocusPreferenceKey ||
+            key == PreferenceKeys.QualityPreferenceKey ||
+            key == PreferenceKeys.ImageFormatPreferenceKey ||
+            key == PreferenceKeys.RawPreferenceKey ||
+            key == PreferenceKeys.AllowRawForExpoBracketingPreferenceKey ||
+            key == PreferenceKeys.AllowRawForFocusBracketingPreferenceKey ||
+            key == PreferenceKeys.HDRSaveExpoPreferenceKey ||
+            key == PreferenceKeys.ExpoBracketingNImagesPreferenceKey ||
+            key == PreferenceKeys.ExpoBracketingStopsPreferenceKey ||
+            key == PreferenceKeys.Camera2FakeFlashPreferenceKey ||
+            key == PreferenceKeys.Camera2DummyCaptureHackPreferenceKey ||
+            key == PreferenceKeys.Camera2FastBurstPreferenceKey ||
+            key == PreferenceKeys.Camera2PhotoVideoRecordingPreferenceKey
+        val significant = key == PreferenceKeys.PreShotsPreferenceKey ||
+            key == PreferenceKeys.NRSaveExpoPreferenceKey ||
+            key == PreferenceKeys.PanoramaSaveExpoPreferenceKey ||
+            key == PreferenceKeys.RemoveDeviceExifPreferenceKey
+        refreshUiForSettingsChange()
+        when {
+            cameraUpdate -> activity.updateForSettings(true, "", true, false)
+            significant -> activity.updateForSettings(false, "", true, false)
+        }
+    }
+
+    // ----- Compose-native Video settings --------------------------------------------------
+
+    fun setVideoChoice(key: String, value: String) {
+        val prefs = PreferenceManager.getDefaultSharedPreferences(activity)
+        if (prefs.getString(key, null) == value) return
+        prefs.edit().putString(key, value).apply()
+        applyVideoPreferenceChange(key)
+    }
+
+    fun setVideoToggle(key: String, checked: Boolean) {
+        val prefs = PreferenceManager.getDefaultSharedPreferences(activity)
+        prefs.edit().putBoolean(key, checked).apply()
+        applyVideoPreferenceChange(key)
+    }
+
+    fun stepVideoStepper(key: String, delta: Int) {
+        val prefs = PreferenceManager.getDefaultSharedPreferences(activity)
+        val changed = if (key == PreferenceKeys.VideoProfileGammaPreferenceKey) {
+            stepListPreference(prefs, key, videoProfileGammaValues, "2.2", delta)
+        } else {
+            false
+        }
+        if (changed) applyVideoPreferenceChange(key)
+    }
+
+    private fun applyVideoPreferenceChange(key: String) {
+        val cameraUpdate = key.startsWith("video_quality_") ||
+            key == "preference_video_quality" ||
+            key == PreferenceKeys.VideoStabilizationPreferenceKey ||
+            key == PreferenceKeys.VideoFormatPreferenceKey ||
+            key == PreferenceKeys.VideoLogPreferenceKey ||
+            key == PreferenceKeys.VideoProfileGammaPreferenceKey ||
+            key == PreferenceKeys.VideoBitratePreferenceKey ||
+            key.startsWith("preference_video_fps") ||
+            key == PreferenceKeys.ForceVideo4KPreferenceKey
+        val significant = key == PreferenceKeys.VideoMaxDurationPreferenceKey ||
+            key == PreferenceKeys.VideoRestartPreferenceKey ||
+            key == PreferenceKeys.VideoMaxFileSizePreferenceKey ||
+            key == PreferenceKeys.VideoRestartMaxFileSizePreferenceKey
+        refreshUiForSettingsChange()
+        when {
+            cameraUpdate -> activity.updateForSettings(true, "", true, false)
+            significant -> activity.updateForSettings(false, "", true, false)
+        }
+    }
+
+    // ----- Compose-native Camera controls settings ----------------------------------------
+
+    fun setControlsChoice(key: String, value: String) {
+        val prefs = PreferenceManager.getDefaultSharedPreferences(activity)
+        if (prefs.getString(key, null) == value) return
+        prefs.edit().putString(key, value).apply()
+        applyControlsPreferenceChange(key)
+    }
+
+    fun setControlsToggle(key: String, checked: Boolean) {
+        val prefs = PreferenceManager.getDefaultSharedPreferences(activity)
+        if (key == PreferenceKeys.UsingSAFPreferenceKey) {
+            if (checked) {
+                activity.requestSafSaveLocation()
+            } else {
+                prefs.edit().putBoolean(key, false).apply()
+                refreshUiForSettingsChange()
+            }
+            return
+        }
+        prefs.edit().putBoolean(key, checked).apply()
+        applyControlsPreferenceChange(key)
+    }
+
+    fun setControlsText(key: String, text: String) {
+        val prefs = PreferenceManager.getDefaultSharedPreferences(activity)
+        if (prefs.getString(key, null) == text) return
+        prefs.edit().putString(key, text).apply()
+        refreshUiForSettingsChange()
+    }
+
+    fun stepControlsStepper(key: String, delta: Int) {
+        val prefs = PreferenceManager.getDefaultSharedPreferences(activity)
+        val changed = if (key == PreferenceKeys.AudioNoiseControlSensitivityPreferenceKey) {
+            stepListPreference(prefs, key, audioNoiseSensitivityValues, "0", delta)
+        } else {
+            false
+        }
+        if (changed) applyControlsPreferenceChange(key)
+    }
+
+    fun openSaveLocationPicker() = activity.openSaveLocationPicker()
+
+    fun calibrateLevelAngle() = activity.calibrateLevelAngle()
+
+    fun resetLevelAngleCalibration() = activity.resetLevelAngleCalibration()
+
+    private fun applyControlsPreferenceChange(key: String) {
+        when (key) {
+            PreferenceKeys.ShowWhenLockedPreferenceKey -> {
+                activity.applyShowWhenLockedPreference()
+                refreshUiForSettingsChange()
+            }
+            PreferenceKeys.LockOrientationPreferenceKey -> {
+                activity.getPreview().setCameraDisplayOrientation()
+                refreshUiForSettingsChange()
+            }
+            PreferenceKeys.AudioControlPreferenceKey -> {
+                activity.stopAudioListeners()
+                refreshUiForSettingsChange()
+                activity.updateForSettings(false, "", true, false)
+            }
+            PreferenceKeys.GalleryPreferenceKey,
+            PreferenceKeys.SaveIncludeMillisecondsPreferenceKey,
+            PreferenceKeys.AllowHapticFeedbackPreferenceKey,
+            PreferenceKeys.AllowLongPressPreferenceKey -> {
+                refreshUiForSettingsChange()
+                activity.updateForSettings(false, "", true, false)
+            }
+            else -> refreshUiForSettingsChange()
+        }
+    }
+
+    // ----- Compose-native Bluetooth remote control settings -------------------------------
+
+    fun setRemoteChoice(key: String, value: String) {
+        val prefs = PreferenceManager.getDefaultSharedPreferences(activity)
+        if (prefs.getString(key, null) == value) return
+        prefs.edit().putString(key, value).apply()
+        refreshUiForSettingsChange()
+        if (key == PreferenceKeys.RemoteType) {
+            activity.updateForSettings(false, "", true, false)
+        }
+    }
+
+    fun setRemoteToggle(key: String, checked: Boolean) {
+        val prefs = PreferenceManager.getDefaultSharedPreferences(activity)
+        prefs.edit().putBoolean(key, checked).apply()
+        when (key) {
+            PreferenceKeys.EnableRemote -> {
+                activity.getBluetoothRemoteControl().startRemoteControl()
+                refreshUiForSettingsChange()
+            }
+            PreferenceKeys.WaterType -> {
+                activity.updateWaterDensity()
+                refreshUiForSettingsChange()
+            }
+            PreferenceKeys.DimWhenDisconnectedPreferenceKey -> {
+                refreshUiForSettingsChange()
+                activity.updateForSettings(false, "", true, false)
+            }
+            else -> refreshUiForSettingsChange()
+        }
+    }
+
+    fun onRemoteAction(key: String) {
+        if (key == PreferenceKeys.RemoteName) {
+            activity.openRemoteDeviceScanner()
         }
     }
 
