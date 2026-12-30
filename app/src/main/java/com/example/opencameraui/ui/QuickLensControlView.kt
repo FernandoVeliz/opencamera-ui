@@ -58,6 +58,8 @@ class QuickLensControlView @JvmOverloads constructor(
     private var lastSignature = ""
     private var switchStartedMs = 0L
     private var switchingUntilMs = 0L
+    /** Fallback lens to select once the previous lens switch settles (set when hiding the active lens). */
+    private var pendingFallbackLensId: String? = null
 
     private lateinit var lensButtonsContainer: LinearLayout
     private lateinit var editButton: TextView
@@ -161,7 +163,13 @@ class QuickLensControlView @JvmOverloads constructor(
             toast(R.string.ocui_lens_wait_capture)
             return false
         }
-        if (physicalId == activity.getSelectedBackLensId()) return true
+        if (physicalId == activity.getSelectedBackLensId()) {
+            val physicalActive = activity.getApplicationInterface().getCameraIdSPhysicalPref() != null
+            // When the logical camera is active with zoom, still call selectBackLens() so tapping
+            // the highlighted lens snaps the zoom to that lens's optical zoom. Physical cameras and
+            // modes without zoom cannot snap, so they simply keep the current lens.
+            if (physicalActive || !p.supportsZoom()) return true
+        }
         val accepted = activity.selectBackLens(physicalId)
         if (accepted) {
             switchStartedMs = now
@@ -227,7 +235,10 @@ class QuickLensControlView @JvmOverloads constructor(
         lastSignature = ""
         if (!included && selectedBefore == physicalId) {
             val fallback = QuickLensSelection.fallbackLens(activity.getQuickBackLenses())
-            if (fallback != null) selectLens(fallback.physicalId)
+            if (fallback != null) {
+                pendingFallbackLensId = fallback.physicalId
+                if (selectLens(fallback.physicalId)) pendingFallbackLensId = null
+            }
         }
         updateNow()
     }
@@ -474,16 +485,16 @@ class QuickLensControlView @JvmOverloads constructor(
         visibility = View.VISIBLE
         alpha = if (controllerReady) 1f else 0.6f
 
-        // If the active lens was hidden while a previous switch was still settling, move to the
-        // fallback lens as soon as this preview is ready again.
-        if (lenses.isNotEmpty() && lenses.none { it.physicalId == selectedId }
-            && controllerReady && p.isPreviewStarted() && now >= switchingUntilMs
-            && !p.isTakingPhotoOrOnTimer()) {
-            val fallback = QuickLensSelection.fallbackLens(lenses)
-            if (fallback != null) {
-                selectLens(fallback.physicalId)
-                return
-            }
+        // If the active lens was hidden while a previous lens switch was still settling, move to
+        // the fallback lens as soon as the switch window clears. (Do not react to the active lens
+        // merely not being in the quick row: pinch zoom can auto-select a hidden lens, and that
+        // must not force a zoom back to the quick row.)
+        val pendingFallbackId = pendingFallbackLensId
+        if (pendingFallbackId != null && controllerReady && p.isPreviewStarted()
+            && now >= switchingUntilMs && !p.isTakingPhotoOrOnTimer()) {
+            pendingFallbackLensId = null
+            selectLens(pendingFallbackId)
+            return
         }
 
         val signature = selectedId + "|" + lenses.joinToString(",") { it.physicalId + ":" + it.label }

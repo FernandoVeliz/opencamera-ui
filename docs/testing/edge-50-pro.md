@@ -104,7 +104,9 @@ The five `Visible control` passes below belong to the first pill + preset-button
 | Lens | Hiding the active lens falls back to primary (or widest remaining) | Pass (`QuickLensControlInstrumentedTest`: hide active 0.6x → fallback to primary 1x; unit `QuickLensSelectionTest`) |
 | Lens | Quick lens assignment persists across app restart | Pass (manual: hid 3x → `quick_back_lenses_0=3\x1f2`; force-stop + relaunch still showed 0.6x/1x; Reset removed key) |
 | Lens | Front camera hides the rear-lens row; returning to back restores it | Pass (`QuickLensControlInstrumentedTest`) |
-| Lens | Lens switch under live shutter priority re-arms and re-clamps the loop | Pass (1/60 s SP switched 1x → 0.6x → 1x; 0.6x converged at ISO 1600 max, primary max 25500) |
+| Lens | Lens switch under live shutter priority re-arms and re-clamps the loop | Pass (1/60 s SP switched 1x → 0.6x → 1x; 0.6x converged at ISO 1600 max, primary max 25500) — for the earlier physical-camera switching implementation |
+| Lens | Pinch zoom automatic lens changes update the highlighted quick lens | In progress (`fix/pinch-lens-sync`: `getSelectedBackLensId()` derives the lens from the logical zoom ratio via `QuickLensZoom`; 5 unit tests added in `QuickLensZoomTest`; compiled only, tests/device check pending) |
+| Lens | Choosing a quick lens manually keeps pinch-to-zoom available | In progress (`fix/pinch-lens-sync`: `selectBackLens()` zooms the logical camera to the lens optical zoom when reachable, physical-camera fallback otherwise; `LensProbeInstrumentedTest` updated; compiled only, tests/device check pending) |
 | Visible control | Pill shows Auto / Shutter priority with live ISO and opens the sheet | Pass (manual UI check + `ShutterPriorityControlInstrumentedTest`) |
 | Visible control | Selecting 1/60s activates shutter priority; camera and controller agree on shutter | Pass (instrumented smoke test: shutter 16,666,667 ns, ISO 2563, error −0.003 EV, converged) |
 | Visible control | Selecting a preset and switching Auto <-> Shutter priority works from the sheet | Pass (manual UI: 1/125s selected, warning and ready states observed; Auto restored native AE) |

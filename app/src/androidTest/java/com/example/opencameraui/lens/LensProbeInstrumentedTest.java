@@ -1,6 +1,7 @@
 package com.example.opencameraui.lens;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
 import android.content.Context;
@@ -102,6 +103,24 @@ public class LensProbeInstrumentedTest {
         throw new AssertionError("Camera " + cameraIndex + "/" + physicalId + " did not start preview");
     }
 
+    private static void waitForSelectedLens(ActivityScenario<MainActivity> scenario, String physicalId)
+            throws InterruptedException {
+        long deadline = System.currentTimeMillis() + 20_000;
+        while (System.currentTimeMillis() < deadline) {
+            boolean ok = onActivity(scenario, activity -> {
+                Preview preview = activity.getPreview();
+                return preview.isPreviewStarted() && preview.getCameraController() != null
+                        && physicalId.equals(activity.getSelectedBackLensId());
+            });
+            if (ok) {
+                Thread.sleep(300);
+                return;
+            }
+            Thread.sleep(100);
+        }
+        throw new AssertionError("Timed out waiting for selected lens " + physicalId);
+    }
+
     @Test
     public void probeRearLensesAndSwitchPhysicalCameras() throws Exception {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
@@ -169,26 +188,92 @@ public class LensProbeInstrumentedTest {
             });
             assertEquals(Arrays.asList(expectedIds), ids(onActivity(scenario, MainActivity::getQuickBackLenses)));
 
-            // Quick-lens selection must open the matching physical camera.
+            // Quick-lens selection keeps the logical camera open when its zoom range can reach
+            // the lens (so pinch-to-zoom keeps working after a manual lens choice), otherwise it
+            // falls back to the explicit physical camera. Either way the selected lens must match.
             for (int i = 0; i < physicalIds.length; i++) {
                 final String physicalId = physicalIds[i];
                 boolean selected = onActivity(scenario, activity -> activity.selectBackLens(physicalId));
                 assertTrue("selectBackLens should accept " + physicalId, selected);
-                waitForPreview(scenario, logicalIndex, physicalId);
+                waitForSelectedLens(scenario, physicalId);
                 String state = onActivity(scenario, activity -> {
                     Preview preview = activity.getPreview();
                     return "selectedLens=" + activity.getSelectedBackLensId()
                             + " prefPhysical=" + activity.getApplicationInterface().getCameraIdSPhysicalPref()
                             + " cameraIndex=" + preview.getCameraId()
+                            + " supportsZoom=" + preview.supportsZoom()
+                            + " zoomRatio=" + preview.getZoomRatio()
                             + " isoMax=" + preview.getMaximumISO()
                             + " expMax=" + preview.getMaximumExposureTime();
                 });
-                Log.i(TAG, "SWITCHED physical id=" + physicalId + " -> " + state);
+                Log.i(TAG, "SWITCHED quick lens id=" + physicalId + " -> " + state);
                 assertEquals("Selected lens API must report " + physicalId,
                         physicalId, onActivity(scenario, MainActivity::getSelectedBackLensId));
+                Thread.sleep(350);
             }
             assertTrue("Unknown lens must be rejected",
                     !onActivity(scenario, activity -> activity.selectBackLens("no-such-lens")));
+
+            // Back to the primary lens on the logical camera.
+            boolean primarySelected = onActivity(scenario, activity -> activity.selectBackLens("2"));
+            assertTrue("selectBackLens should accept the primary lens", primarySelected);
+            waitForSelectedLens(scenario, "2");
+            waitForPreview(scenario, logicalIndex, null);
+
+            // Simulate the logical zoom changes that pinch-to-zoom / HAL automatic lens switching
+            // performs: the selected lens must follow the current zoom ratio, then return to primary.
+            List<QuickLens> lenses = onActivity(scenario, MainActivity::getQuickBackLenses);
+            QuickLens primaryLens = null;
+            QuickLens telephotoLens = null;
+            for (QuickLens lens : lenses) {
+                if (lens.isPrimary()) primaryLens = lens;
+                else if (telephotoLens == null
+                        || lens.getHorizontalFovDegrees() < telephotoLens.getHorizontalFovDegrees()) {
+                    telephotoLens = lens;
+                }
+            }
+            assertNotNull("Primary quick lens must exist", primaryLens);
+            assertNotNull("Telephoto quick lens must exist", telephotoLens);
+            final String primaryLensId = primaryLens.getPhysicalId();
+            final String telephotoLensId = telephotoLens.getPhysicalId();
+            final double telephotoRelative = QuickLensResolver.relativeZoom(
+                    telephotoLens.getHorizontalFovDegrees(), primaryLens.getHorizontalFovDegrees());
+            int telephotoIndex = onActivity(scenario, activity -> {
+                Preview preview = activity.getPreview();
+                int best = 0;
+                double bestDiff = Double.MAX_VALUE;
+                double target = Math.log(telephotoRelative);
+                for (int i = 0; i <= preview.getMaxZoom(); i++) {
+                    double diff = Math.abs(Math.log(preview.getZoomRatio(i)) - target);
+                    if (diff < bestDiff) {
+                        bestDiff = diff;
+                        best = i;
+                    }
+                }
+                preview.zoomTo(best, false, false);
+                return best;
+            });
+            Log.i(TAG, "zoomTo telephoto lens " + telephotoLensId + " index=" + telephotoIndex);
+            waitForSelectedLens(scenario, telephotoLensId);
+
+            int primaryIndex = onActivity(scenario, activity -> {
+                Preview preview = activity.getPreview();
+                int best = 0;
+                double bestDiff = Double.MAX_VALUE;
+                for (int i = 0; i <= preview.getMaxZoom(); i++) {
+                    double diff = Math.abs(Math.log(preview.getZoomRatio(i)));
+                    if (diff < bestDiff) {
+                        bestDiff = diff;
+                        best = i;
+                    }
+                }
+                preview.zoomTo(best, false, false);
+                return best;
+            });
+            Log.i(TAG, "zoomTo primary lens " + primaryLensId + " index=" + primaryIndex);
+            waitForSelectedLens(scenario, primaryLensId);
+            assertTrue("Logical back camera must keep zoom support after quick-lens selection",
+                    onActivity(scenario, activity -> activity.getPreview().supportsZoom()));
 
             onActivity(scenario, activity -> {
                 activity.userSwitchToCamera(logicalIndex, null);

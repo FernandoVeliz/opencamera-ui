@@ -60,8 +60,16 @@ The MainActivity API used by the quick-lens controls (Compose pill/sheet and the
 | `getAvailableBackQuickLenses()` | Every available physical rear lens with its computed label |
 | `assignQuickBackLenses(List<String>)` | Save the chosen lenses and order; `null` resets |
 | `resetQuickBackLenses()` | Restore the default row |
-| `selectBackLens(String physicalId)` | Switch directly to that rear lens (also from the front camera) |
-| `getSelectedBackLensId()` | Selected physical ID, or the primary ID while the logical camera uses auto lens selection |
+| `selectBackLens(String physicalId)` | Select that rear lens: zooms the logical back camera to the lens's optical zoom when its zoom range can reach it (keeping pinch-to-zoom available), otherwise falls back to opening the explicit physical camera; also switches from the front camera or a physical camera back to the logical back camera first and applies the zoom when the preview starts |
+| `getSelectedBackLensId()` | Selected lens ID: explicit physical ID when a physical camera is active, otherwise the lens whose optical zoom is closest to the logical camera's current zoom ratio (so pinch zoom / automatic HAL lens changes update the selected lens), or the primary lens when zoom is unavailable |
+
+## Pinch zoom and automatic lens switching
+
+On Android 11+ the logical rear camera exposes a zoom range (often down to the ultra-wide lens, e.g. 0.6x) and its HAL automatically switches physical lenses as the zoom ratio crosses lens boundaries.
+
+- **Pinch zoom updates the quick-lens selection.** While the logical camera is zoomed (by pinch or by QuickLens), `getSelectedBackLensId()` maps `Preview.getZoomRatio()` to the closest optical lens through `QuickLensZoom.lensForZoom()` (log-space distance to each lens's FOV-derived relative zoom). Tapping a lens when the current zoom is between lenses (for example 1.5x while the 1x lens is highlighted) zooms to that lens's exact optical zoom. The Compose `QuickLensPill` highlight updates on `CameraScreenBridge`'s 110 ms poll, so the selection follows the zoom without a camera reopen.
+- **Manual lens choice keeps pinch zoom.** Instead of always opening a physical camera (which upstream `CameraController2` intentionally disables zoom for), `selectBackLens()` zooms the logical camera to the lens's optical zoom when `QuickLensZoom.canReachByZoom()` says the current logical zoom range can reach it within ~12%. Switching from a physical camera or the front camera reopens the logical back camera and applies the pending zoom in `MainActivity.applyPendingQuickLensZoom()` (called from `MyApplicationInterface.cameraSetup()`). Only when zoom cannot represent a lens (for example an ultra-wide lens outside the logical camera's minimum zoom, or modes where zoom is disabled such as Panorama) does it fall back to the old explicit physical-camera switch.
+- **Hidden active lens fallback** is now driven by an explicit pending fallback id set when the active lens is hidden in the assignment sheet, so pinch-zooming into a lens that is not in the quick row no longer forces the zoom back to a quick-row lens.
 
 ## Visible quick-lens controls
 
@@ -73,7 +81,7 @@ The camera screen is now the Compose screen (`com.example.opencameraui.ui.compos
 
 - Translucent dark rounded pill showing one button per `getQuickBackLenses()` entry, then a divider and a teal **Edit** action. The selected lens uses the teal accent fill with dark bold text.
 - Labels and order come from `QuickLensResolver`: widest to narrowest (`0.6x`, `1x`, `3x` on the Edge 50 Pro).
-- Tapping a lens calls `selectBackLens()`. The row dims while the camera reopens and restores when the new preview starts; taps are ignored for the short transition window. A tap during a capture shows `Wait for the current capture to finish`.
+- Tapping a lens calls `selectBackLens()` (logical-zoom selection when reachable, physical-camera fallback otherwise). The selected highlight follows the logical zoom ratio during pinch zoom and snaps to a lens's exact optical zoom when its quick button is tapped. The legacy row dims while a camera reopens and restores when the new preview starts; taps are ignored for the short transition window. A tap during a capture shows `Wait for the current capture to finish`.
 - The row is hidden in video mode, on the front camera, and until a rear lens/controller is available.
 
 ### Assignment sheet
@@ -97,13 +105,14 @@ The pure assignment rules (ordering, last-lens rule, unknown IDs, fallback choic
 ## Status
 
 - Pure label/selection logic and tests are implemented and pass (12 unit tests in `QuickLensResolverTest`, 8 in `QuickLensSelectionTest`).
-- The Edge 50 Pro characteristics probe confirmed the physical ID/FOV table above.
-- `LensProbeInstrumentedTest` passes on the Edge 50 Pro:
+- **Zoom/lens sync (`fix/pinch-lens-sync`, 2026-12-29):** `QuickLensZoom` + `QuickLensZoomTest` (5 unit tests) added for lens/zoom mapping and reachability; `MainActivity.selectBackLens()/getSelectedBackLensId()` and `QuickLensControlView` updated as described above; `LensProbeInstrumentedTest` updated to cover zoom-based selection, zoom-derived selected lens, and logical zoom support after selection. **Compiled only** (`assembleDebug`, `assembleDebugAndroidTest`, `compileDebugUnitTestKotlin`), tests not yet run per user request ("Let's run tests later").
+- Previous behavior verified on the Edge 50 Pro before the zoom-based change (historical):
   - default quick lenses resolve to IDs `[3, 2, 5]` with labels `[0.6x, 1x, 3x]`;
   - assigning `[5, 3]` produces `[3x, 0.6x]`; an explicit empty assignment hides the selector; reset restores defaults;
-  - `selectBackLens()` opens physical cameras `2`, `3`, and `5` through logical camera `0`, with previews starting successfully and `getSelectedBackLensId()` reporting the chosen lens;
-  - the lens ranges reported after switching match the HAL data: physical `2` has max ISO 25500 and max exposure 252.8 ms; physical `3` and `5` have max ISO 1600 and max exposure about 250 ms.
-- `QuickLensControlInstrumentedTest` passes on the Edge 50 Pro (2026-12-28) and covers the visible controls end to end:
+  - `selectBackLens()` opened physical cameras `2`, `3`, and `5` through logical camera `0`, with previews starting successfully and `getSelectedBackLensId()` reporting the chosen lens;
+  - the lens ranges reported after switching matched the HAL data: physical `2` has max ISO 25500 and max exposure 252.8 ms; physical `3` and `5` have max ISO 1600 and max exposure about 250 ms.
+  - With zoom-based selection the camera stays logical where reachable, so those per-physical-lens ISO/exposure ranges are no longer expected after a quick-lens tap; on-device re-verification is needed (see follow-ups).
+- `QuickLensControlInstrumentedTest` passed on the Edge 50 Pro (2026-12-28) for the physical-switch implementation and covers the visible controls end to end:
   - the row becomes visible on the back camera and lists `[0.6x, 1x, 3x]` for IDs `[3, 2, 5]`;
   - opening the sheet hides the row; hiding every non-active lens leaves only the active lens, and removing the last lens is rejected; **Reset** restores all lenses;
   - switching to a non-primary lens through the row updates `getSelectedBackLensId()` and the highlighted button;
@@ -119,6 +128,7 @@ The pure assignment rules (ordering, last-lens rule, unknown IDs, fallback choic
 
 ## Follow-ups
 
+- **Verify the zoom-based lens selection on the Edge 50 Pro** (not yet run): check the logical camera's zoom range (whether 0.6x is reachable by zoom), that tapping 0.6x/1x/3x keeps pinch-to-zoom working, that pinching updates the highlighted quick lens, that a lens outside the logical zoom range still falls back to its physical camera, and that shutter priority / RAW / capture behave with the logical camera zoomed to the lens (ISO range is now the logical camera's). Update the checklist and tests if the device exposes any differences.
 - The sheet lists lenses widest to narrowest and does not offer drag-to-reorder, although `assignQuickBackLenses()` preserves custom order. A future reorder affordance can use that API without engine changes.
 - The row is intentionally hidden in video mode; lens choice there remains the legacy camera switcher.
 - A logical rear camera with only one physical lens shows a single quick button plus **Edit**; a dedicated/simplified single-lens case has not been checked on another device.
