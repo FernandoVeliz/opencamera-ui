@@ -1,6 +1,6 @@
 # OpenCam UI — Handoff
 
-_Last updated: 2026-12-30 (quick-controls strip; branch `feat/quick-controls-strip`)_
+_Last updated: 2026-12-30 (after PR #45 merge)_
 
 ## Project in one paragraph
 
@@ -21,8 +21,8 @@ OpenCam UI is an independent GPLv3 Android camera app forked from Open Camera `v
 
 ## Current Git state
 
-- `main` is at `837c6d0e` (`docs: update handoff after PR #43 merge (#44)`), matching `origin/main`. Working branch for the quick-controls strip is `feat/quick-controls-strip` (PR pending at time of writing); working tree has code + test + docs changes.
-- Everything is merged and CI green through PR #44. Recent merged work:
+- `main` is at `538f565d` (`feat: add customizable quick-controls strip to camera screen (#45)`), matching `origin/main`. Working tree is clean; feature branch deleted.
+- Everything is merged through PR #45. Recent merged work:
   - PR #17 `8716825d` — photo-mode descriptions/Repeat/Focus/NR steppers/Compose HUD.
   - PR #18 `b5d2c632` — Compose settings hub + `PreferenceSubHostFragment`.
   - PR #20 `fa90543c` — hub Back-to-hub, icon-only flash, background-free stepped sliders with tick/milestone labels, Resolution + White balance steppers in More.
@@ -44,7 +44,8 @@ OpenCam UI is an independent GPLv3 Android camera app forked from Open Camera `v
   - PR #42 `0555d860` — update handoff after PR #41 merge.
   - PR #43 `c49e102b` — fix choice-card label overlap (PreviewChoiceCard single Column root) + layout regression assertion.
   - PR #44 `837c6d0e` — update handoff after PR #43 merge.
-- Latest full verification (2026-12-30, Edge 50 Pro, `feat/quick-controls-strip`): **133 JVM unit tests pass** (100 fork + 28 upstream + 5 `QuickLensZoomTest`), local `assembleDebug`/`assembleDebugAndroidTest` pass, `ModernCameraScreenInstrumentedTest` **5/5 pass**, full fork suite **12/12 pass** (XML `tests="12" failures="0" errors="0"`). One earlier full run had `ShutterPriorityInstrumentedTest.shutterPriorityConvergesAndRespondsToEv` fail with `TOO_DARK` at native auto shutter (ambient light flake); that class passed on immediate rerun and the next full suite passed 12/12. Three new captures from those runs (`IMG_20261230_011445.jpg`, `IMG_20261230_011545.jpg`, `IMG_20261230_011909.jpg`) were deleted and rescanned; `/sdcard/DCIM/OpenCamera` back at the 278-file baseline; stay-awake 0; device prefs restored (Histogram off, Grid none / Timer 0, Auto-level off, raw_no, Auto shutter/ISO, pause preview off), rotation 0/0, app force-stopped. No `ocui_quick_*` or search-history prefs remained after tests. Wireless ADB remained `192.168.100.10:41365`.
+  - PR #45 `538f565d` — customizable quick-controls strip (default Histogram/Grid/Timer/Auto-level/Focus peaking, opt-in Zebra/Location, live toggles/pickers, collapse/expand, On-screen GUI customization + search); tests + docs.
+- Latest full verification (2026-12-30, Edge 50 Pro, PR #45 branch): **133 JVM unit tests pass** (100 fork + 28 upstream + 5 `QuickLensZoomTest`), local `assembleDebug`/`assembleDebugAndroidTest` pass, `ModernCameraScreenInstrumentedTest` **5/5 pass**, full fork suite **12/12 pass** (XML `tests="12" failures="0" errors="0"`). One earlier full run had `ShutterPriorityInstrumentedTest.shutterPriorityConvergesAndRespondsToEv` fail with `TOO_DARK` at native auto shutter (ambient light flake); that class passed on immediate rerun and the next full suite passed 12/12. Three new captures from those runs (`IMG_20261230_011445.jpg`, `IMG_20261230_011545.jpg`, `IMG_20261230_011909.jpg`) were deleted and rescanned; `/sdcard/DCIM/OpenCamera` back at the 278-file baseline; stay-awake 0; device prefs restored (Histogram off, Grid none / Timer 0, Auto-level off, raw_no, Auto shutter/ISO, pause preview off), rotation 0/0, app force-stopped. No `ocui_quick_*` or search-history prefs remained after tests. Wireless ADB remained `192.168.100.10:41365`.
 
 ## Build / environment
 
