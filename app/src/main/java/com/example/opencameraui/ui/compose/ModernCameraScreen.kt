@@ -26,6 +26,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -102,6 +103,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.example.opencameraui.capture.CaptureFormat
 import com.example.opencameraui.lens.QuickLens
 import com.example.opencameraui.ui.ExposureUiSnapshot
@@ -324,155 +327,176 @@ fun ModernCameraScreen(bridge: CameraScreenBridge) {
             // While a sheet is open (or the preview is paused after a capture) only the sheet /
             // pause actions are drawn over the undimmed viewfinder.
             if (sheet == CameraSheet.NONE && !current.isPreviewPaused) {
-                val quickStripShown = current.quickControls.isNotEmpty() && current.quickControlsVisible
-                // Top bar ----------------------------------------------------------------
-                ModernTopBar(
-                    state = current,
-                    onFlash = { closePopupThen { bridge.cycleFlash() } },
-                    onPhotoMode = {
-                        if (current.isVideo && !current.isVideoRecording && !current.isBusy) {
-                            closePopupThen { bridge.toggleVideoMode() }
-                        }
-                    },
-                    onVideoMode = {
-                        if (!current.isVideo && !current.isBusy) {
-                            closePopupThen { bridge.toggleVideoMode() }
-                        }
-                    },
-                    onMore = {
-                        if (current.popupOpen) bridge.closePopup()
-                        showPhotoModeHelp = false
-                        settingsTarget = null
-                        sheet = CameraSheet.MORE
-                    },
-                    onSettings = {
-                        sheet = CameraSheet.NONE
-                        if (current.popupOpen) bridge.closePopup()
-                        settingsTarget = null
-                        settingsPage = null
-                        showSettingsHub = true
-                    },
-                    onFormatCycle = {
-                        closePopupThen { bridge.cycleFormat() }
-                    },
-                    onFormatLongPress = {
-                        if (current.popupOpen) bridge.closePopup()
-                        sheet = CameraSheet.FORMAT
-                    },
-                    modifier = Modifier.align(Alignment.TopCenter),
-                )
-
-                // Configurable quick-controls strip directly below the top bar. Collapsing it
-                // leaves a compact pill on the right so it can be expanded again in one tap.
-                if (current.quickControls.isNotEmpty()) {
-                    if (current.quickControlsVisible) {
-                        QuickControlsStrip(
-                            controls = current.quickControls,
-                            onControlClick = { id ->
-                                if (id == QUICK_CONTROL_TIMER) {
-                                    if (current.timerEntries.isNotEmpty()) {
-                                        quickPicker = StepperPickerRequest(
-                                            tag = "quick_timer",
-                                            title = context.getString(R.string.preference_timer),
-                                            entries = current.timerEntries,
-                                            selectedIndex = current.timerIndex
-                                                .coerceIn(0, current.timerEntries.lastIndex),
-                                            onSelectIndex = { index -> bridge.selectTimer(index) },
-                                        )
-                                    }
-                                } else {
-                                    closePopupThen { bridge.toggleQuickControl(id) }
-                                }
-                            },
-                            onControlLongClick = { id ->
-                                if (id == QUICK_CONTROL_GRID && current.gridEntries.isNotEmpty()) {
-                                    if (current.popupOpen) bridge.closePopup()
-                                    quickPicker = StepperPickerRequest(
-                                        tag = "quick_grid",
-                                        title = context.getString(R.string.preference_grid),
-                                        entries = current.gridEntries,
-                                        selectedIndex = current.gridIndex
-                                            .coerceIn(0, current.gridEntries.lastIndex),
-                                        onSelectIndex = { index -> bridge.selectGrid(index) },
-                                    )
-                                }
-                            },
-                            onCollapse = { bridge.setQuickControlsVisible(false) },
-                            modifier = Modifier
-                                .align(Alignment.TopCenter)
-                                .padding(top = 62.dp),
+                fun openQuickPickerFor(id: String) {
+                    if (id == QUICK_CONTROL_TIMER && current.timerEntries.isNotEmpty()) {
+                        quickPicker = StepperPickerRequest(
+                            tag = "quick_timer",
+                            title = context.getString(R.string.preference_timer),
+                            entries = current.timerEntries,
+                            selectedIndex = current.timerIndex.coerceIn(0, current.timerEntries.lastIndex),
+                            onSelectIndex = { index -> bridge.selectTimer(index) },
                         )
-                    } else {
-                        QuickControlsExpandButton(
-                            onExpand = { bridge.setQuickControlsVisible(true) },
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .padding(top = 64.dp, end = 10.dp),
+                    } else if (id == QUICK_CONTROL_GRID && current.gridEntries.isNotEmpty()) {
+                        if (current.popupOpen) bridge.closePopup()
+                        quickPicker = StepperPickerRequest(
+                            tag = "quick_grid",
+                            title = context.getString(R.string.preference_grid),
+                            entries = current.gridEntries,
+                            selectedIndex = current.gridIndex.coerceIn(0, current.gridEntries.lastIndex),
+                            onSelectIndex = { index -> bridge.selectGrid(index) },
                         )
                     }
                 }
-
-                // Optional HUD honouring the legacy show-time / free-memory / battery /
-                // multi-camera-ID preferences.
-                CameraHud(
-                    state = current,
-                    bridge = bridge,
+                BoxWithConstraints(
                     modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(start = 12.dp, top = if (quickStripShown) 106.dp else 66.dp),
-                )
-
-                // Bottom stack -----------------------------------------------------------
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .navigationBarsPadding()
-                        .padding(bottom = 16.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
+                        .fillMaxSize()
+                        .background(OcBg),
                 ) {
-                    if (current.isVideoRecording) {
-                        RecordingChip()
-                        Spacer(Modifier.height(10.dp))
+                    val compactLandscape = maxHeight < 560.dp && maxWidth > maxHeight
+                    // Live viewfinder area: the real Preview renders underneath; Compose draws
+                    // the camera overlay controls and the readout.
+                    val finderContent: @Composable (Modifier) -> Unit = { boxModifier ->
+                        Box(modifier = boxModifier.background(Color(0xFF06070A))) {
+                            Column(
+                                modifier = Modifier
+                                    .align(Alignment.TopCenter)
+                                    .fillMaxWidth()
+                                    .padding(top = 10.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                CameraHud(
+                                    state = current,
+                                    bridge = bridge,
+                                    modifier = Modifier,
+                                )
+                                Spacer(Modifier.height(8.dp))
+                                ModernTopBar(
+                                    state = current,
+                                    onFlash = { closePopupThen { bridge.cycleFlash() } },
+                                    onPhotoMode = {
+                                        if (current.isVideo && !current.isVideoRecording && !current.isBusy) {
+                                            closePopupThen { bridge.toggleVideoMode() }
+                                        }
+                                    },
+                                    onVideoMode = {
+                                        if (!current.isVideo && !current.isBusy) {
+                                            closePopupThen { bridge.toggleVideoMode() }
+                                        }
+                                    },
+                                    onMore = {
+                                        if (current.popupOpen) bridge.closePopup()
+                                        showPhotoModeHelp = false
+                                        settingsTarget = null
+                                        sheet = CameraSheet.MORE
+                                    },
+                                    onSettings = {
+                                        sheet = CameraSheet.NONE
+                                        if (current.popupOpen) bridge.closePopup()
+                                        settingsTarget = null
+                                        settingsPage = null
+                                        showSettingsHub = true
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                            if (current.isVideoRecording) {
+                                RecordingChip(
+                                    modifier = Modifier
+                                        .align(Alignment.TopCenter)
+                                        .padding(top = 118.dp),
+                                )
+                            }
+                            FinderReadout(
+                                state = current,
+                                modifier = Modifier
+                                    .align(Alignment.BottomStart)
+                                    .padding(start = 12.dp, bottom = 10.dp),
+                            )
+                        }
                     }
-
-                    if (!current.isVideo && current.selectedLensId != null && current.quickLenses.isNotEmpty()) {
-                        QuickLensPill(
-                            lenses = current.quickLenses,
-                            selectedId = current.selectedLensId,
-                            onSelect = { id -> closePopupThen { bridge.selectLens(id) } },
-                            onEdit = {
-                                if (current.popupOpen) bridge.closePopup()
-                                sheet = CameraSheet.LENSES
-                            },
-                        )
-                        Spacer(Modifier.height(8.dp))
+                    val deckContent: @Composable (Modifier) -> Unit = { columnModifier ->
+                        Column(modifier = columnModifier.background(OcBg)) {
+                            if (current.quickControlsVisible) {
+                                QuickControlsBlock(
+                                    controls = current.quickControls,
+                                    expanded = !current.quickControlsCollapsed,
+                                    onExpand = { bridge.setQuickControlsCollapsed(false) },
+                                    onCollapse = { bridge.setQuickControlsCollapsed(true) },
+                                    onControlClick = { id ->
+                                        if (id == QUICK_CONTROL_TIMER) {
+                                            openQuickPickerFor(id)
+                                        } else {
+                                            closePopupThen { bridge.toggleQuickControl(id) }
+                                        }
+                                    },
+                                    onControlLongClick = { id -> openQuickPickerFor(id) },
+                                )
+                            }
+                            if (!current.isVideo) {
+                                PhotoDeckRow(
+                                    state = current,
+                                    onFormatCycle = { closePopupThen { bridge.cycleFormat() } },
+                                    onFormatLongClick = {
+                                        if (current.popupOpen) bridge.closePopup()
+                                        sheet = CameraSheet.FORMAT
+                                    },
+                                    onSelectLens = { id -> closePopupThen { bridge.selectLens(id) } },
+                                    onEditLenses = {
+                                        if (current.popupOpen) bridge.closePopup()
+                                        sheet = CameraSheet.LENSES
+                                    },
+                                )
+                                val exposure = current.exposure
+                                if (exposure != null) {
+                                    ExposureSlidersPanel(
+                                        snapshot = exposure,
+                                        onToggleShutterAuto = { bridge.toggleShutterAuto() },
+                                        onToggleIsoAuto = { bridge.toggleIsoAuto() },
+                                        onSelectShutter = { ns -> bridge.selectShutter(ns) },
+                                        onSelectIso = { iso -> bridge.selectIso(iso) },
+                                    )
+                                }
+                            } else {
+                                VideoSummary(
+                                    state = current,
+                                    onOpenMore = {
+                                        if (current.popupOpen) bridge.closePopup()
+                                        showPhotoModeHelp = false
+                                        settingsTarget = null
+                                        sheet = CameraSheet.MORE
+                                    },
+                                )
+                            }
+                            BottomActionRow(
+                                state = current,
+                                galleryImage = galleryImage,
+                                onGallery = { closePopupThen { bridge.openGallery() } },
+                                onShutter = { closePopupThen { bridge.takePhoto() } },
+                                onSwitchCamera = { closePopupThen { bridge.switchCamera() } },
+                                onGalleryPositioned = { x, y, size ->
+                                    bridge.updateThumbnailAnimationTarget(x, y, size)
+                                },
+                            )
+                        }
                     }
-
-                    val exposure = current.exposure
-                    if (!current.isVideo && exposure != null) {
-                        ExposureSlidersPanel(
-                            snapshot = exposure,
-                            onToggleShutterAuto = { bridge.toggleShutterAuto() },
-                            onToggleIsoAuto = { bridge.toggleIsoAuto() },
-                            onSelectShutter = { ns -> bridge.selectShutter(ns) },
-                            onSelectIso = { iso -> bridge.selectIso(iso) },
-                        )
-                        Spacer(Modifier.height(10.dp))
+                    if (compactLandscape) {
+                        Row(modifier = Modifier.fillMaxSize()) {
+                            finderContent(Modifier.weight(1f).fillMaxHeight())
+                            deckContent(
+                                Modifier
+                                    .width(300.dp)
+                                    .fillMaxHeight()
+                                    .verticalScroll(rememberScrollState())
+                                    .navigationBarsPadding()
+                                    .padding(bottom = 10.dp),
+                            )
+                        }
                     } else {
-                        Spacer(Modifier.height(6.dp))
+                        Column(modifier = Modifier.fillMaxSize()) {
+                            finderContent(Modifier.weight(1f).fillMaxWidth())
+                            deckContent(Modifier.fillMaxWidth().navigationBarsPadding())
+                        }
                     }
-
-                    BottomActionRow(
-                        state = current,
-                        galleryImage = galleryImage,
-                        onGallery = { closePopupThen { bridge.openGallery() } },
-                        onShutter = { closePopupThen { bridge.takePhoto() } },
-                        onSwitchCamera = { closePopupThen { bridge.switchCamera() } },
-                        onGalleryPositioned = { x, y, size ->
-                            bridge.updateThumbnailAnimationTarget(x, y, size)
-                        },
-                    )
                 }
             }
 
@@ -545,7 +569,7 @@ fun ModernCameraScreen(bridge: CameraScreenBridge) {
                     state = current,
                     onTrash = { bridge.trashLastImage() },
                     onShare = { bridge.shareLastImage() },
-                    modifier = Modifier.align(Alignment.BottomCenter),
+                    modifier = Modifier.matchParentSize(),
                 )
             }
 
@@ -981,40 +1005,48 @@ private fun SettingsSearchResultRow(
     entry: SettingsSearchEntry,
     onClick: () -> Unit,
 ) {
+    val shape = RoundedCornerShape(12.dp)
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 8.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(OcRaised)
+            .padding(top = 7.dp)
+            .heightIn(min = 62.dp)
+            .clip(shape)
+            .background(OcSurface)
+            .border(1.dp, OcLine, shape)
             .clickable(role = Role.Button, onClick = onClick)
             .semantics { contentDescription = "${entry.title}. ${entry.breadcrumb}" }
             .testTag("settings_search_result_${entry.id}")
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            .padding(start = 13.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = entry.title,
                 color = OcTextPrimary,
-                fontSize = 14.sp,
+                fontSize = 15.sp,
                 fontWeight = FontWeight.Medium,
+                lineHeight = 19.sp,
             )
             Text(
-                text = entry.breadcrumb,
-                color = OcTextSecondary,
-                fontSize = 11.sp,
-                lineHeight = 15.sp,
-                modifier = Modifier.padding(top = 2.dp),
+                text = entry.breadcrumb.uppercase(Locale.ROOT),
+                color = OcTextFaint,
+                fontSize = 9.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 0.5.sp,
+                lineHeight = 14.sp,
+                modifier = Modifier.padding(top = 4.dp),
             )
         }
         Spacer(Modifier.width(8.dp))
-        Text(
-            text = "›",
-            color = OcAccent,
-            fontSize = 18.sp,
-            fontWeight = FontWeight.Bold,
-        )
+        Box(modifier = Modifier.size(34.dp), contentAlignment = Alignment.Center) {
+            Icon(
+                painter = painterResource(R.drawable.ic_oc_chevron_right),
+                contentDescription = null,
+                tint = OcTextFaint,
+                modifier = Modifier.size(19.dp),
+            )
+        }
     }
 }
 
@@ -1033,26 +1065,28 @@ private fun SettingsSearchHistoryRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 8.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(OcRaised)
+            .padding(top = 1.dp)
+            .heightIn(min = 44.dp)
+            .clip(RoundedCornerShape(9.dp))
+            .background(OcCardDeep)
+            .border(1.dp, OcLine, RoundedCornerShape(9.dp))
             .clickable(role = Role.Button, onClick = onClick)
             .semantics { contentDescription = term }
             .testTag(tag)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            text = "↺",
-            color = OcTextSecondary,
-            fontSize = 16.sp,
-            fontWeight = FontWeight.Bold,
+        Icon(
+            painter = painterResource(R.drawable.ic_oc_search),
+            contentDescription = null,
+            tint = OcTextFaint,
+            modifier = Modifier.size(15.dp),
         )
-        Spacer(Modifier.width(10.dp))
+        Spacer(Modifier.width(9.dp))
         Text(
             text = term,
-            color = OcTextPrimary,
-            fontSize = 14.sp,
+            color = Color(0xFFD9D7D1),
+            fontSize = 12.5.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
@@ -1060,7 +1094,7 @@ private fun SettingsSearchHistoryRow(
         Spacer(Modifier.width(8.dp))
         Text(
             text = "›",
-            color = OcAccent,
+            color = OcTextFaint,
             fontSize = 16.sp,
             fontWeight = FontWeight.Bold,
         )
@@ -1095,59 +1129,83 @@ private fun SettingsHub(
                 .padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 28.dp),
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp, bottom = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(
                     modifier = Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(OcBarSurface)
-                        .border(1.dp, OcStroke, CircleShape)
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(11.dp))
                         .clickable(role = Role.Button, onClick = onDismiss)
                         .semantics { contentDescription = context.getString(R.string.ocui_settings_back) }
                         .testTag("settings_back"),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(
-                        text = "‹",
-                        color = OcTextPrimary,
-                        fontSize = 24.sp,
-                        fontWeight = FontWeight.Bold,
+                    Icon(
+                        painter = painterResource(R.drawable.ic_oc_arrow_back),
+                        contentDescription = null,
+                        tint = OcTextPrimary,
+                        modifier = Modifier.size(22.dp),
                     )
                 }
-                Spacer(Modifier.width(12.dp))
-                Text(
-                    text = context.getString(R.string.ocui_settings_title),
-                    color = OcTextPrimary,
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.Bold,
-                )
+                Spacer(Modifier.width(6.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "OPENCAM",
+                        color = OcTextFaint,
+                        fontFamily = OcFontDisplay,
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.3.sp,
+                    )
+                    Text(
+                        text = context.getString(R.string.ocui_settings_title),
+                        color = OcTextPrimary,
+                        fontFamily = OcFontDisplay,
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = (-0.44).sp,
+                        lineHeight = 25.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Spacer(Modifier.width(44.dp))
             }
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
                 singleLine = true,
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(13.dp),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = {
                     onRecordSearch(query)
                     focusManager.clearFocus()
                     searchFocused = false
                 }),
+                leadingIcon = {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_oc_search),
+                        contentDescription = null,
+                        tint = OcTextSecondary,
+                        modifier = Modifier.size(20.dp),
+                    )
+                },
                 placeholder = {
                     Text(
                         text = context.getString(R.string.ocui_settings_search_hint),
-                        color = OcTextSecondary,
-                        fontSize = 14.sp,
+                        color = OcTextFaint,
+                        fontSize = 15.sp,
                     )
                 },
                 trailingIcon = if (query.isNotEmpty()) {
                     {
                         Box(
                             modifier = Modifier
-                                .size(36.dp)
-                                .clip(CircleShape)
+                                .size(44.dp)
+                                .clip(RoundedCornerShape(10.dp))
                                 .clickable(role = Role.Button) {
                                     query = ""
                                     searchFocused = false
@@ -1159,11 +1217,11 @@ private fun SettingsHub(
                                 .testTag("settings_search_clear"),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Text(
-                                text = "×",
-                                color = OcTextSecondary,
-                                fontSize = 20.sp,
-                                fontWeight = FontWeight.Bold,
+                            Icon(
+                                painter = painterResource(R.drawable.ic_oc_close),
+                                contentDescription = null,
+                                tint = OcTextSecondary,
+                                modifier = Modifier.size(18.dp),
                             )
                         }
                     }
@@ -1173,13 +1231,13 @@ private fun SettingsHub(
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedTextColor = OcTextPrimary,
                     unfocusedTextColor = OcTextPrimary,
-                    focusedContainerColor = OcRaised,
-                    unfocusedContainerColor = OcRaised,
-                    focusedBorderColor = OcAccent,
-                    unfocusedBorderColor = OcStroke,
+                    focusedContainerColor = OcSurface,
+                    unfocusedContainerColor = OcSurface,
+                    focusedBorderColor = Color(0x9EFFB547),
+                    unfocusedBorderColor = OcLineStrong,
                     cursorColor = OcAccent,
-                    focusedPlaceholderColor = OcTextSecondary,
-                    unfocusedPlaceholderColor = OcTextSecondary,
+                    focusedPlaceholderColor = OcTextFaint,
+                    unfocusedPlaceholderColor = OcTextFaint,
                 ),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1189,34 +1247,58 @@ private fun SettingsHub(
             )
             if (query.isBlank()) {
                 if (searchFocused && state.settingsSearchHistory.isNotEmpty()) {
-                    SettingsSectionHeader(context.getString(R.string.ocui_settings_search_recent))
-                    for ((index, term) in state.settingsSearchHistory.withIndex()) {
-                        SettingsSearchHistoryRow(
-                            term = term,
-                            tag = "settings_search_history_$index",
-                            onClick = {
-                                onRecordSearch(term)
-                                query = term
-                                searchFocused = false
-                                focusManager.clearFocus()
-                            },
-                        )
-                    }
-                    Box(
+                    val recentShape = RoundedCornerShape(12.dp)
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(top = 8.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable(role = Role.Button, onClick = onClearSearchHistory)
-                            .testTag("settings_search_history_clear")
-                            .padding(horizontal = 4.dp, vertical = 8.dp),
+                            .padding(top = 10.dp)
+                            .clip(recentShape)
+                            .background(OcSurface)
+                            .border(1.dp, OcLine, recentShape)
+                            .padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 10.dp),
                     ) {
-                        Text(
-                            text = context.getString(R.string.ocui_settings_search_clear_history),
-                            color = OcAccent,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = context.getString(R.string.ocui_settings_search_recent).uppercase(Locale.ROOT),
+                                color = OcTextFaint,
+                                fontFamily = OcFontDisplay,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 1.2.sp,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .heightIn(min = 44.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable(role = Role.Button, onClick = onClearSearchHistory)
+                                    .testTag("settings_search_history_clear")
+                                    .padding(horizontal = 6.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = context.getString(R.string.ocui_settings_search_clear_history),
+                                    color = OcAccent,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                        }
+                        for ((index, term) in state.settingsSearchHistory.withIndex()) {
+                            SettingsSearchHistoryRow(
+                                term = term,
+                                tag = "settings_search_history_$index",
+                                onClick = {
+                                    onRecordSearch(term)
+                                    query = term
+                                    searchFocused = false
+                                    focusManager.clearFocus()
+                                },
+                            )
+                        }
                     }
                 }
                 Text(
@@ -1239,6 +1321,7 @@ private fun SettingsHub(
                     title = context.getString(R.string.ocui_settings_legacy),
                     summary = context.getString(R.string.ocui_settings_legacy_summary),
                     tag = "settings_item_legacy",
+                    iconRes = R.drawable.ic_oc_phone,
                     onClick = onOpenLegacySettings,
                 )
             } else {
@@ -1278,6 +1361,20 @@ private fun SettingsHub(
     }
 }
 
+private fun settingsCategoryIcon(page: ComposeSettingsPage): Int = when (page) {
+    ComposeSettingsPage.PHOTO -> R.drawable.ic_photo_camera_white_48dp
+    ComposeSettingsPage.VIDEO -> R.drawable.ic_videocam_white_48dp
+    ComposeSettingsPage.CONTROLS -> R.drawable.ic_oc_sliders
+    ComposeSettingsPage.REMOTE_CONTROL -> R.drawable.baseline_bluetooth_white_48
+    ComposeSettingsPage.PREVIEW -> R.drawable.baseline_remove_red_eye_white_48
+    ComposeSettingsPage.GUI -> R.drawable.ic_oc_layers
+    ComposeSettingsPage.LOCATION -> R.drawable.ic_oc_location
+    ComposeSettingsPage.PROCESSING -> R.drawable.ic_exposure_white_48dp
+    ComposeSettingsPage.SETTINGS_MANAGER -> R.drawable.ic_save_white_48dp
+    ComposeSettingsPage.LICENCES -> R.drawable.ic_oc_book
+    ComposeSettingsPage.MISC -> R.drawable.ic_oc_phone
+}
+
 @Composable
 private fun SettingsCategoryRow(
     category: SettingsHubCategory,
@@ -1288,6 +1385,7 @@ private fun SettingsCategoryRow(
         title = context.getString(category.titleRes),
         summary = context.getString(category.summaryRes),
         tag = category.tag,
+        iconRes = settingsCategoryIcon(category.page),
         onClick = { onOpenCategory(category.page, null) },
     )
 }
@@ -1298,39 +1396,63 @@ private fun SettingsHubRow(
     summary: String,
     tag: String,
     onClick: () -> Unit,
+    iconRes: Int? = null,
 ) {
+    val shape = RoundedCornerShape(12.dp)
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(top = 8.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(OcRaised)
+            .heightIn(min = 64.dp)
+            .clip(shape)
+            .background(OcSurface)
+            .border(1.dp, OcLine, shape)
             .clickable(role = Role.Button, onClick = onClick)
             .testTag(tag)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            .padding(start = 11.dp, end = 10.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (iconRes != null) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(11.dp))
+                    .background(OcCardDeep)
+                    .border(1.dp, OcLine, RoundedCornerShape(11.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    painter = painterResource(iconRes),
+                    contentDescription = null,
+                    tint = OcAccent,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+            Spacer(Modifier.width(11.dp))
+        }
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
                 color = OcTextPrimary,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Medium,
+                fontFamily = OcFontDisplay,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                lineHeight = 19.sp,
             )
             Text(
                 text = summary,
                 color = OcTextSecondary,
-                fontSize = 11.sp,
-                lineHeight = 15.sp,
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
                 modifier = Modifier.padding(top = 2.dp),
             )
         }
         Spacer(Modifier.width(8.dp))
-        Text(
-            text = "›",
-            color = OcAccent,
-            fontSize = 18.sp,
-            fontWeight = FontWeight.Bold,
+        Icon(
+            painter = painterResource(R.drawable.ic_oc_chevron_right),
+            contentDescription = null,
+            tint = OcTextFaint,
+            modifier = Modifier.size(18.dp),
         )
     }
 }
@@ -1338,12 +1460,13 @@ private fun SettingsHubRow(
 @Composable
 private fun SettingsSectionHeader(title: String) {
     Text(
-        text = title,
-        color = OcTextSecondary,
-        fontSize = 11.sp,
+        text = title.uppercase(Locale.ROOT),
+        color = OcTextFaint,
+        fontFamily = OcFontDisplay,
+        fontSize = 10.sp,
         fontWeight = FontWeight.Bold,
-        letterSpacing = 1.1.sp,
-        modifier = Modifier.padding(top = 18.dp, bottom = 2.dp),
+        letterSpacing = 1.3.sp,
+        modifier = Modifier.padding(top = 18.dp, start = 4.dp, end = 4.dp, bottom = 8.dp),
     )
 }
 
@@ -1519,65 +1642,134 @@ private fun StepperValuePickerDialog(
     val listState = rememberLazyListState(
         initialFirstVisibleItemIndex = (request.selectedIndex - 2).coerceAtLeast(0),
     )
-    AlertDialog(
+    Dialog(
         onDismissRequest = onDismiss,
-        title = { Text(request.title) },
-        text = {
-            LazyColumn(
-                state = listState,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(OcScrim)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onDismiss,
+                )
+                .testTag("${request.tag}_picker"),
+        ) {
+            Surface(
                 modifier = Modifier
+                    .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .heightIn(max = 420.dp)
-                    .testTag("${request.tag}_picker"),
+                    .pointerInput(Unit) {
+                        awaitPointerEventScope {
+                            while (true) {
+                                awaitPointerEvent()
+                            }
+                        }
+                    },
+                shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+                color = OcSurface,
+                border = BorderStroke(1.dp, OcLineStrong),
             ) {
-                itemsIndexed(request.entries) { index, entry ->
-                    val selected = index == request.selectedIndex
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .padding(bottom = 10.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.CenterHorizontally)
+                            .padding(top = 10.dp)
+                            .size(width = 38.dp, height = 4.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(Color(0x3DF4F2EC)),
+                    )
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 2.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(if (selected) OcAccent else Color.Transparent)
-                            .clickable(role = Role.RadioButton) {
-                                if (!selected) request.onSelectIndex(index)
-                                onDismiss()
-                            }
-                            .semantics {
-                                contentDescription = "${request.title}: $entry"
-                                this.selected = selected
-                            }
-                            .testTag("${request.tag}_option_$index")
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                            .padding(start = 18.dp, end = 8.dp, top = 8.dp, bottom = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = entry,
-                            color = if (selected) OcOnAccent else OcTextPrimary,
-                            fontSize = 13.sp,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                            text = request.title,
+                            color = OcTextPrimary,
+                            fontFamily = OcFontDisplay,
+                            fontSize = 21.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = (-0.42).sp,
                             modifier = Modifier.weight(1f),
                         )
-                        if (selected) {
-                            Text(
-                                text = "✓",
-                                color = OcOnAccent,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold,
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable(role = Role.Button, onClick = onDismiss)
+                                .semantics { contentDescription = context.getString(android.R.string.cancel) }
+                                .testTag("${request.tag}_picker_close"),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_oc_close),
+                                contentDescription = null,
+                                tint = OcTextSecondary,
+                                modifier = Modifier.size(20.dp),
                             )
+                        }
+                    }
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 420.dp)
+                            .padding(horizontal = 16.dp),
+                    ) {
+                        itemsIndexed(request.entries) { index, entry ->
+                            val selected = index == request.selectedIndex
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 1.dp)
+                                    .heightIn(min = 52.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (selected) OcAccentSoft else Color.Transparent)
+                                    .clickable(role = Role.RadioButton) {
+                                        if (!selected) request.onSelectIndex(index)
+                                        onDismiss()
+                                    }
+                                    .semantics {
+                                        contentDescription = "${request.title}: $entry"
+                                        this.selected = selected
+                                    }
+                                    .testTag("${request.tag}_option_$index")
+                                    .padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = entry,
+                                    color = if (selected) OcAccent else OcTextPrimary,
+                                    fontSize = 14.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Box(modifier = Modifier.size(28.dp), contentAlignment = Alignment.Center) {
+                                    if (selected) {
+                                        Icon(
+                                            painter = painterResource(R.drawable.ic_oc_check),
+                                            contentDescription = null,
+                                            tint = OcAccent,
+                                            modifier = Modifier.size(19.dp),
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
             }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = onDismiss,
-                modifier = Modifier.testTag("${request.tag}_picker_close"),
-            ) {
-                Text(context.getString(android.R.string.cancel))
-            }
-        },
-    )
+        }
+    }
 }
 
 @Composable
@@ -1595,10 +1787,14 @@ private fun SettingsStepperRow(
     val canPrev = stepper.enabled && selectedIndex > 0
     val canNext = stepper.enabled && selectedIndex < stepper.values.lastIndex
     var showPicker by remember(stepper.key) { mutableStateOf(false) }
+    val stepperShape = RoundedCornerShape(12.dp)
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .padding(top = 8.dp)
+            .clip(stepperShape)
+            .background(OcSurface)
+            .border(1.dp, if (highlighted) OcAccent else OcLine, stepperShape)
             .alpha(if (stepper.enabled) 1f else 0.45f),
     ) {
         MoreStepperRow(
@@ -1841,42 +2037,10 @@ private fun ProcessingSettingsScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 28.dp),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(OcBarSurface)
-                        .border(1.dp, OcStroke, CircleShape)
-                        .clickable(role = Role.Button, onClick = onBack)
-                        .semantics { contentDescription = context.getString(R.string.ocui_settings_back) }
-                        .testTag("settings_back"),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = "‹",
-                        color = OcTextPrimary,
-                        fontSize = 24.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
-                Spacer(Modifier.width(12.dp))
-                Text(
-                    text = context.getString(R.string.ocui_settings_processing),
-                    color = OcTextPrimary,
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.Bold,
-                )
-            }
-            Text(
-                text = context.getString(R.string.ocui_settings_processing_summary),
-                color = OcTextSecondary,
-                fontSize = 13.sp,
-                lineHeight = 18.sp,
-                modifier = Modifier.padding(top = 10.dp),
+            SettingsPageHeader(
+                title = context.getString(R.string.ocui_settings_processing),
+                subtitle = context.getString(R.string.ocui_settings_processing_summary),
+                onBack = onBack,
             )
             if (choices.isEmpty()) {
                 Text(
@@ -1899,33 +2063,27 @@ private fun ProcessingSettingsScreen(
                     Text(
                         text = choice.title,
                         color = if (highlighted) OcAccent else OcTextPrimary,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(top = 18.dp, bottom = 6.dp),
+                        fontFamily = OcFontDisplay,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        lineHeight = 19.sp,
+                        modifier = Modifier.padding(top = 14.dp, start = 2.dp, end = 2.dp, bottom = 7.dp),
                     )
                     Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(OcRaised)
-                            .then(
-                                if (highlighted) {
-                                    Modifier.border(1.5.dp, OcAccent, RoundedCornerShape(14.dp))
-                                } else {
-                                    Modifier
-                                },
-                            )
-                            .padding(4.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         for ((index, value) in choice.values.withIndex()) {
                             val entry = choice.entries.getOrNull(index) ?: value
                             val selected = value == choice.selectedValue
+                            val shape = RoundedCornerShape(12.dp)
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(38.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(if (selected) OcAccent else Color.Transparent)
+                                    .heightIn(min = 52.dp)
+                                    .clip(shape)
+                                    .background(if (selected) OcAccentSoft else OcCardDeep)
+                                    .border(1.dp, if (selected) Color(0x8CFFB547) else OcLine, shape)
                                     .clickable(enabled = !selected, role = Role.RadioButton) {
                                         onSelect(choice.key, value)
                                     }
@@ -1934,26 +2092,36 @@ private fun ProcessingSettingsScreen(
                                         this.selected = selected
                                     }
                                     .testTag("processing_${choice.key}_$value")
-                                    .padding(horizontal = 12.dp),
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(22.dp)
+                                        .clip(CircleShape)
+                                        .background(if (selected) OcAccent else Color.Transparent)
+                                        .border(1.5.dp, if (selected) OcAccent else OcLineStrong, CircleShape),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    if (selected) {
+                                        Icon(
+                                            painter = painterResource(R.drawable.ic_oc_check),
+                                            contentDescription = null,
+                                            tint = OcOnAccent,
+                                            modifier = Modifier.size(14.dp),
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.width(11.dp))
                                 Text(
                                     text = entry,
-                                    color = if (selected) OcOnAccent else OcTextPrimary,
-                                    fontSize = 13.sp,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                    color = if (selected) OcAccent else OcTextPrimary,
+                                    fontSize = 14.5.sp,
+                                    fontWeight = FontWeight.Medium,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f),
                                 )
-                                if (selected) {
-                                    Text(
-                                        text = "✓",
-                                        color = OcOnAccent,
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.Bold,
-                                    )
-                                }
                             }
                         }
                     }
@@ -2000,50 +2168,35 @@ private fun GuiSettingsScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 28.dp),
         ) {
+            SettingsPageHeader(
+                title = context.getString(R.string.ocui_settings_gui),
+                subtitle = context.getString(R.string.ocui_settings_gui_summary),
+                onBack = onBack,
+            )
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 12.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(OcCardDeep)
+                    .border(1.dp, OcLine, RoundedCornerShape(10.dp))
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.Top,
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(OcBarSurface)
-                        .border(1.dp, OcStroke, CircleShape)
-                        .clickable(role = Role.Button, onClick = onBack)
-                        .semantics { contentDescription = context.getString(R.string.ocui_settings_back) }
-                        .testTag("settings_back"),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = "‹",
-                        color = OcTextPrimary,
-                        fontSize = 24.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
-                Spacer(Modifier.width(12.dp))
+                Icon(
+                    painter = painterResource(R.drawable.ic_oc_info),
+                    contentDescription = null,
+                    tint = OcAccent,
+                    modifier = Modifier.padding(top = 2.dp).size(15.dp),
+                )
+                Spacer(Modifier.width(8.dp))
                 Text(
-                    text = context.getString(R.string.ocui_settings_gui),
-                    color = OcTextPrimary,
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.Bold,
+                    text = context.getString(R.string.ocui_settings_gui_legacy_note),
+                    color = OcTextSecondary,
+                    fontSize = 11.5.sp,
+                    lineHeight = 17.sp,
                 )
             }
-            Text(
-                text = context.getString(R.string.ocui_settings_gui_summary),
-                color = OcTextSecondary,
-                fontSize = 13.sp,
-                lineHeight = 18.sp,
-                modifier = Modifier.padding(top = 10.dp),
-            )
-            Text(
-                text = context.getString(R.string.ocui_settings_gui_legacy_note),
-                color = OcTextSecondary,
-                fontSize = 11.sp,
-                lineHeight = 15.sp,
-                modifier = Modifier.padding(top = 4.dp),
-            )
             SettingsSectionHeader(context.getString(R.string.ocui_settings_gui_layout))
             for (choice in choices) {
                 val highlighted = targetKey == choice.key
@@ -2158,42 +2311,10 @@ private fun PreviewSettingsScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 28.dp),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(OcBarSurface)
-                        .border(1.dp, OcStroke, CircleShape)
-                        .clickable(role = Role.Button, onClick = onBack)
-                        .semantics { contentDescription = context.getString(R.string.ocui_settings_back) }
-                        .testTag("settings_back"),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = "‹",
-                        color = OcTextPrimary,
-                        fontSize = 24.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
-                Spacer(Modifier.width(12.dp))
-                Text(
-                    text = context.getString(R.string.ocui_settings_preview),
-                    color = OcTextPrimary,
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.Bold,
-                )
-            }
-            Text(
-                text = context.getString(R.string.ocui_settings_preview_summary),
-                color = OcTextSecondary,
-                fontSize = 13.sp,
-                lineHeight = 18.sp,
-                modifier = Modifier.padding(top = 10.dp),
+            SettingsPageHeader(
+                title = context.getString(R.string.ocui_settings_preview),
+                subtitle = context.getString(R.string.ocui_settings_preview_summary),
+                onBack = onBack,
             )
             SettingsSectionHeader(context.getString(R.string.ocui_settings_preview_section_layout))
             for (choice in choices.filter { it.key in layoutKeys }) {
@@ -2299,33 +2420,43 @@ private fun PreviewChoiceCard(
         Text(
             text = choice.title,
             color = if (highlighted) OcAccent else OcTextPrimary,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(top = 12.dp, bottom = 6.dp),
+            fontFamily = OcFontDisplay,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold,
+            lineHeight = 19.sp,
+            modifier = Modifier.padding(top = 14.dp, start = 2.dp, end = 2.dp, bottom = 7.dp),
         )
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
-                .background(OcRaised)
                 .then(
                     if (highlighted) {
-                        Modifier.border(1.5.dp, OcAccent, RoundedCornerShape(14.dp))
+                        Modifier
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(OcAccentSoft)
+                            .border(1.5.dp, OcAccent, RoundedCornerShape(14.dp))
+                            .padding(4.dp)
                     } else {
                         Modifier
                     },
-                )
-                .padding(4.dp),
+                ),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             for ((index, value) in choice.values.withIndex()) {
                 val entry = choice.entries.getOrNull(index) ?: value
                 val selected = value == choice.selectedValue
+                val shape = RoundedCornerShape(12.dp)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(38.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(if (selected) OcAccent else Color.Transparent)
+                        .heightIn(min = 52.dp)
+                        .clip(shape)
+                        .background(if (selected) OcAccentSoft else OcCardDeep)
+                        .border(
+                            1.dp,
+                            if (selected) Color(0x8CFFB547) else OcLine,
+                            shape,
+                        )
                         .clickable(enabled = choice.enabled && !selected, role = Role.RadioButton) {
                             onChoice(choice.key, value)
                         }
@@ -2333,28 +2464,38 @@ private fun PreviewChoiceCard(
                             contentDescription = "${choice.title}: $entry"
                             this.selected = selected
                         }
-                        .alpha(if (choice.enabled) 1f else 0.45f)
+                        .alpha(if (choice.enabled) 1f else 0.4f)
                         .testTag("${tagPrefix}_choice_${choice.key}_$value")
-                        .padding(horizontal = 12.dp),
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    Box(
+                        modifier = Modifier
+                            .size(22.dp)
+                            .clip(CircleShape)
+                            .background(if (selected) OcAccent else Color.Transparent)
+                            .border(1.5.dp, if (selected) OcAccent else OcLineStrong, CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (selected) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_oc_check),
+                                contentDescription = null,
+                                tint = OcOnAccent,
+                                modifier = Modifier.size(14.dp),
+                            )
+                        }
+                    }
+                    Spacer(Modifier.width(11.dp))
                     Text(
                         text = entry,
-                        color = if (selected) OcOnAccent else OcTextPrimary,
-                        fontSize = 13.sp,
-                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                        color = if (selected) OcAccent else OcTextPrimary,
+                        fontSize = 14.5.sp,
+                        fontWeight = FontWeight.Medium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
-                    if (selected) {
-                        Text(
-                            text = "✓",
-                            color = OcOnAccent,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                        )
-                    }
                 }
             }
         }
@@ -2369,19 +2510,15 @@ private fun SettingsToggleRow(
     highlighted: Boolean = false,
 ) {
     val checked = toggle.checked
+    val shape = RoundedCornerShape(12.dp)
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(top = 8.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(OcRaised)
-            .then(
-                if (highlighted) {
-                    Modifier.border(1.5.dp, OcAccent, RoundedCornerShape(14.dp))
-                } else {
-                    Modifier
-                },
-            )
+            .heightIn(min = 58.dp)
+            .clip(shape)
+            .background(if (highlighted) OcAccentSoft else OcSurface)
+            .border(1.dp, if (highlighted) OcAccent else OcLine, shape)
             .clickable(enabled = toggle.enabled, role = Role.Checkbox) { onToggle(toggle.key, !checked) }
             .semantics {
                 contentDescription = "${toggle.title}. ${toggle.summary}"
@@ -2389,46 +2526,27 @@ private fun SettingsToggleRow(
             }
             .alpha(if (toggle.enabled) 1f else 0.45f)
             .testTag("${tagPrefix}_toggle_${toggle.key}")
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            .padding(start = 14.dp, end = 10.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = toggle.title,
                 color = if (highlighted) OcAccent else OcTextPrimary,
-                fontSize = 14.sp,
+                fontSize = 15.5.sp,
                 fontWeight = FontWeight.Medium,
+                lineHeight = 20.sp,
             )
             Text(
                 text = toggle.summary,
                 color = OcTextSecondary,
-                fontSize = 11.sp,
-                lineHeight = 15.sp,
-                modifier = Modifier.padding(top = 2.dp),
+                fontSize = 12.sp,
+                lineHeight = 17.sp,
+                modifier = Modifier.padding(top = 3.dp),
             )
         }
         Spacer(Modifier.width(12.dp))
-        Box(
-            modifier = Modifier
-                .size(20.dp)
-                .clip(RoundedCornerShape(5.dp))
-                .background(if (checked) OcAccent else Color.Transparent)
-                .border(
-                    width = 1.5.dp,
-                    color = if (checked) OcAccent else OcTextSecondary,
-                    shape = RoundedCornerShape(5.dp),
-                ),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (checked) {
-                Text(
-                    text = "✓",
-                    color = OcOnAccent,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold,
-                )
-            }
-        }
+        OcSwitch(checked = checked)
     }
 }
 
@@ -2461,42 +2579,10 @@ private fun LocationSettingsScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 28.dp),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(OcBarSurface)
-                        .border(1.dp, OcStroke, CircleShape)
-                        .clickable(role = Role.Button, onClick = onBack)
-                        .semantics { contentDescription = context.getString(R.string.ocui_settings_back) }
-                        .testTag("settings_back"),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = "‹",
-                        color = OcTextPrimary,
-                        fontSize = 24.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
-                Spacer(Modifier.width(12.dp))
-                Text(
-                    text = context.getString(R.string.ocui_settings_location),
-                    color = OcTextPrimary,
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.Bold,
-                )
-            }
-            Text(
-                text = context.getString(R.string.ocui_settings_location_summary),
-                color = OcTextSecondary,
-                fontSize = 13.sp,
-                lineHeight = 18.sp,
-                modifier = Modifier.padding(top = 10.dp),
+            SettingsPageHeader(
+                title = context.getString(R.string.ocui_settings_location),
+                subtitle = context.getString(R.string.ocui_settings_location_summary),
+                onBack = onBack,
             )
             for (toggle in toggles) {
                 val highlighted = targetKey == toggle.key
@@ -2528,47 +2614,156 @@ private fun SettingsActionRow(
     enabled: Boolean = true,
     highlighted: Boolean = false,
 ) {
+    val shape = RoundedCornerShape(12.dp)
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(top = 8.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(OcRaised)
-            .then(
-                if (highlighted) {
-                    Modifier.border(1.5.dp, OcAccent, RoundedCornerShape(14.dp))
-                } else {
-                    Modifier
-                },
-            )
+            .heightIn(min = 58.dp)
+            .clip(shape)
+            .background(if (highlighted) OcAccentSoft else OcSurface)
+            .border(1.dp, if (highlighted) OcAccent else OcLine, shape)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .testTag(tag)
             .alpha(if (enabled) 1f else 0.45f)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            .padding(start = 14.dp, end = 10.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
                 color = if (highlighted) OcAccent else OcTextPrimary,
-                fontSize = 14.sp,
+                fontSize = 15.5.sp,
                 fontWeight = FontWeight.Medium,
+                lineHeight = 20.sp,
             )
             Text(
                 text = summary,
                 color = OcTextSecondary,
-                fontSize = 11.sp,
-                lineHeight = 15.sp,
-                modifier = Modifier.padding(top = 2.dp),
+                fontSize = 12.sp,
+                lineHeight = 17.sp,
+                modifier = Modifier.padding(top = 3.dp),
             )
         }
         Spacer(Modifier.width(8.dp))
-        Text(
-            text = "›",
-            color = OcAccent,
-            fontSize = 18.sp,
-            fontWeight = FontWeight.Bold,
+        Icon(
+            painter = painterResource(R.drawable.ic_oc_chevron_right),
+            contentDescription = null,
+            tint = OcTextFaint,
+            modifier = Modifier.size(18.dp),
         )
+    }
+}
+
+private fun settingsIconForTitle(context: Context, title: String): Int = when (title) {
+    context.getString(R.string.ocui_settings_photo) -> R.drawable.ic_photo_camera_white_48dp
+    context.getString(R.string.ocui_settings_video) -> R.drawable.ic_videocam_white_48dp
+    context.getString(R.string.ocui_settings_controls) -> R.drawable.ic_oc_sliders
+    context.getString(R.string.ocui_settings_preview) -> R.drawable.baseline_remove_red_eye_white_48
+    context.getString(R.string.ocui_settings_gui) -> R.drawable.ic_oc_layers
+    context.getString(R.string.ocui_settings_location) -> R.drawable.ic_oc_location
+    context.getString(R.string.ocui_settings_processing) -> R.drawable.ic_exposure_white_48dp
+    context.getString(R.string.ocui_settings_manager) -> R.drawable.ic_save_white_48dp
+    context.getString(R.string.ocui_settings_licences) -> R.drawable.ic_oc_book
+    context.getString(R.string.ocui_settings_legacy) -> R.drawable.ic_oc_phone
+    context.getString(R.string.ocui_settings_remote_control_title) -> R.drawable.baseline_bluetooth_white_48
+    else -> R.drawable.ic_oc_sliders
+}
+
+@Composable
+private fun SettingsPageHeader(
+    title: String,
+    subtitle: String?,
+    onBack: () -> Unit,
+) {
+    val context = LocalContext.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 4.dp, bottom = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(44.dp)
+                .clip(RoundedCornerShape(11.dp))
+                .clickable(role = Role.Button, onClick = onBack)
+                .semantics { contentDescription = context.getString(R.string.ocui_settings_back) }
+                .testTag("settings_back"),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_oc_arrow_back),
+                contentDescription = null,
+                tint = OcTextPrimary,
+                modifier = Modifier.size(22.dp),
+            )
+        }
+        Spacer(Modifier.width(6.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = context.getString(R.string.ocui_settings_title).uppercase(Locale.ROOT),
+                color = OcTextFaint,
+                fontFamily = OcFontDisplay,
+                fontSize = 9.5.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.3.sp,
+            )
+            Text(
+                text = title,
+                color = OcTextPrimary,
+                fontFamily = OcFontDisplay,
+                fontSize = 22.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = (-0.44).sp,
+                lineHeight = 25.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Spacer(Modifier.width(44.dp))
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 10.dp, bottom = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(46.dp)
+                .clip(RoundedCornerShape(13.dp))
+                .background(OcSurface)
+                .border(1.dp, OcLine, RoundedCornerShape(13.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                painter = painterResource(settingsIconForTitle(context, title)),
+                contentDescription = null,
+                tint = OcAccent,
+                modifier = Modifier.size(22.dp),
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                color = OcTextPrimary,
+                fontFamily = OcFontDisplay,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                lineHeight = 19.sp,
+            )
+            if (!subtitle.isNullOrEmpty()) {
+                Text(
+                    text = subtitle,
+                    color = OcTextSecondary,
+                    fontSize = 12.5.sp,
+                    lineHeight = 18.sp,
+                    modifier = Modifier.padding(top = 3.dp),
+                )
+            }
+        }
     }
 }
 
@@ -2579,46 +2774,7 @@ private fun SettingsScreenHeader(
     subtitle: String?,
     onBack: () -> Unit,
 ) {
-    val context = LocalContext.current
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            modifier = Modifier
-                .size(40.dp)
-                .clip(CircleShape)
-                .background(OcBarSurface)
-                .border(1.dp, OcStroke, CircleShape)
-                .clickable(role = Role.Button, onClick = onBack)
-                .semantics { contentDescription = context.getString(R.string.ocui_settings_back) }
-                .testTag("settings_back"),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = "‹",
-                color = OcTextPrimary,
-                fontSize = 24.sp,
-                fontWeight = FontWeight.Bold,
-            )
-        }
-        Spacer(Modifier.width(12.dp))
-        Text(
-            text = title,
-            color = OcTextPrimary,
-            fontSize = 22.sp,
-            fontWeight = FontWeight.Bold,
-        )
-    }
-    if (!subtitle.isNullOrEmpty()) {
-        Text(
-            text = subtitle,
-            color = OcTextSecondary,
-            fontSize = 13.sp,
-            lineHeight = 18.sp,
-            modifier = Modifier.padding(top = 10.dp),
-        )
-    }
+    SettingsPageHeader(title = title, subtitle = subtitle, onBack = onBack)
 }
 
 /** Compose-native replacement for the legacy Settings manager category. */
@@ -3082,119 +3238,150 @@ private fun CameraHud(
     if (parts.isEmpty()) return
     Surface(
         modifier = modifier.testTag("camera_hud"),
-        shape = CircleShape,
-        color = OcBarSurface,
-        border = BorderStroke(1.dp, OcStroke),
+        shape = RoundedCornerShape(6.dp),
+        color = Color(0xD108090C),
     ) {
         Text(
             text = parts.joinToString("  ·  "),
-            color = OcTextPrimary,
-            fontSize = 10.sp,
-            fontWeight = FontWeight.Medium,
+            color = Color(0xFFEAE7DF),
+            fontFamily = OcFontMono,
+            fontSize = 9.5.sp,
+            lineHeight = 13.sp,
+            letterSpacing = 0.3.sp,
             maxLines = 1,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
         )
     }
 }
 
 /**
- * Compact horizontally scrollable row of one-tap camera aids shown below the top bar.
- * Toggle chips highlight with OcAccent when active; Grid long-press and Timer tap open the
- * existing value-list picker; the trailing button collapses the strip.
+ * Quick-controls block in the camera deck: expanded rail of grouped shortcut chips with a
+ * collapse button, or a compact header row that expands it again. Active chips use the amber
+ * "safelight" accent; Grid includes a chevron for its style picker.
  */
 @Composable
-private fun QuickControlsStrip(
+private fun QuickControlsBlock(
     controls: List<QuickControl>,
+    expanded: Boolean,
+    onExpand: () -> Unit,
+    onCollapse: () -> Unit,
     onControlClick: (String) -> Unit,
     onControlLongClick: (String) -> Unit,
-    onCollapse: () -> Unit,
-    modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 10.dp)
-            .testTag("quick_controls_strip"),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Row(
-            modifier = Modifier
-                .weight(1f)
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            for (control in controls) {
-                QuickControlChip(
-                    control = control,
-                    onClick = { onControlClick(control.id) },
-                    onLongClick = if (control.id == QUICK_CONTROL_GRID) {
-                        { onControlLongClick(control.id) }
-                    } else {
-                        null
-                    },
+    val activeCount = controls.count { it.active }
+    Column(modifier = Modifier.fillMaxWidth().background(OcBg)) {
+        if (!expanded) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(44.dp)
+                    .clickable(role = Role.Button, onClick = onExpand)
+                    .semantics { contentDescription = context.getString(R.string.ocui_quick_controls_show_strip) }
+                    .testTag("quick_controls_expand")
+                    .padding(horizontal = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_oc_chevron_up),
+                    contentDescription = null,
+                    tint = OcTextSecondary,
+                    modifier = Modifier.size(15.dp),
+                )
+                Spacer(Modifier.width(7.dp))
+                Text(
+                    text = context.getString(R.string.ocui_quick_controls_expand).uppercase(Locale.ROOT),
+                    color = OcTextSecondary,
+                    fontFamily = OcFontDisplay,
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 1.1.sp,
+                )
+                Spacer(Modifier.width(7.dp))
+                Text(
+                    text = context.getString(R.string.ocui_quick_controls_active_count, activeCount),
+                    color = OcTextFaint,
+                    fontFamily = OcFontMono,
+                    fontSize = 9.5.sp,
+                    letterSpacing = 0.4.sp,
                 )
             }
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .testTag("quick_controls_strip")
+                    .padding(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    modifier = Modifier
+                        .height(44.dp)
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(OcBg)
+                        .border(1.dp, OcLine, RoundedCornerShape(9.dp))
+                        .clickable(role = Role.Button, onClick = onCollapse)
+                        .semantics { contentDescription = context.getString(R.string.ocui_quick_controls_hide_strip) }
+                        .testTag("quick_controls_collapse")
+                        .padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_oc_chevron_up),
+                        contentDescription = null,
+                        tint = OcTextSecondary,
+                        modifier = Modifier.size(15.dp),
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = activeCount.toString(),
+                        color = OcTextFaint,
+                        fontFamily = OcFontMono,
+                        fontSize = 9.5.sp,
+                    )
+                }
+                if (controls.isEmpty()) {
+                    Text(
+                        text = context.getString(R.string.ocui_quick_controls_empty),
+                        color = OcTextFaint,
+                        fontSize = 11.5.sp,
+                        lineHeight = 15.sp,
+                        modifier = Modifier.padding(horizontal = 6.dp),
+                    )
+                }
+                for (control in controls) {
+                    QuickControlChip(
+                        control = control,
+                        onClick = { onControlClick(control.id) },
+                        onLongClick = if (control.id == QUICK_CONTROL_GRID) {
+                            { onControlLongClick(control.id) }
+                        } else {
+                            null
+                        },
+                        onMoreClick = if (control.id == QUICK_CONTROL_GRID) {
+                            { onControlLongClick(control.id) }
+                        } else {
+                            null
+                        },
+                    )
+                }
+            }
         }
-        Spacer(Modifier.width(6.dp))
-        Box(
-            modifier = Modifier
-                .size(36.dp)
-                .clip(CircleShape)
-                .background(OcBarSurface)
-                .border(1.dp, OcStroke, CircleShape)
-                .clickable(role = Role.Button, onClick = onCollapse)
-                .semantics { contentDescription = context.getString(R.string.ocui_quick_controls_hide_strip) }
-                .testTag("quick_controls_collapse"),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = "▲",
-                color = OcTextPrimary,
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Bold,
-            )
-        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(OcLine))
     }
 }
 
-@Composable
-private fun QuickControlsExpandButton(
-    onExpand: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val context = LocalContext.current
-    Surface(
-        modifier = modifier
-            .height(34.dp)
-            .clip(CircleShape)
-            .clickable(role = Role.Button, onClick = onExpand)
-            .semantics { contentDescription = context.getString(R.string.ocui_quick_controls_show_strip) }
-            .testTag("quick_controls_expand"),
-        shape = CircleShape,
-        color = OcBarSurface,
-        border = BorderStroke(1.dp, OcStroke),
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = context.getString(R.string.ocui_quick_controls_expand),
-                color = OcTextPrimary,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-            )
-            Spacer(Modifier.width(4.dp))
-            Text(
-                text = "▼",
-                color = OcAccent,
-                fontSize = 9.sp,
-                fontWeight = FontWeight.Bold,
-            )
-        }
-    }
+private fun quickControlIcon(id: String): Int = when (id) {
+    QUICK_CONTROL_HISTOGRAM -> R.drawable.ic_oc_histogram
+    QUICK_CONTROL_GRID -> R.drawable.ic_oc_grid
+    QUICK_CONTROL_TIMER -> R.drawable.ic_oc_timer
+    QUICK_CONTROL_AUTO_LEVEL -> R.drawable.ic_oc_auto_level
+    QUICK_CONTROL_FOCUS_PEAKING -> R.drawable.ic_oc_focus_peaking
+    QUICK_CONTROL_ZEBRA_STRIPES -> R.drawable.ic_oc_zebra
+    QUICK_CONTROL_LOCATION -> R.drawable.ic_oc_location
+    else -> R.drawable.ic_oc_sliders
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -3203,6 +3390,7 @@ private fun QuickControlChip(
     control: QuickControl,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)?,
+    onMoreClick: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
@@ -3220,42 +3408,86 @@ private fun QuickControlChip(
         )
         context.getString(R.string.ocui_quick_control_state_cd, control.title, stateLabel)
     }
-    Surface(
+    val shape = RoundedCornerShape(9.dp)
+    Row(
         modifier = Modifier
-            .height(36.dp)
-            .clip(CircleShape)
-            .combinedClickable(
-                role = Role.Button,
-                onClick = onClick,
-                onLongClick = onLongClick?.let { action ->
-                    {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        action()
-                    }
-                },
-            )
-            .semantics {
-                contentDescription = description
-                selected = active
-            }
-            .testTag("quick_control_${control.id}"),
-        shape = CircleShape,
-        color = if (active) OcAccent else OcBarSurface,
-        border = if (active) null else BorderStroke(1.dp, OcStroke),
+            .height(44.dp)
+            .clip(shape)
+            .background(if (active) OcAccentSoft else OcSurface)
+            .border(1.dp, if (active) Color(0x80FFB547) else OcLine, shape),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(
             modifier = Modifier
                 .fillMaxHeight()
+                .combinedClickable(
+                    role = Role.Button,
+                    onClick = onClick,
+                    onLongClick = onLongClick?.let { action ->
+                        {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            action()
+                        }
+                    },
+                )
+                .semantics {
+                    contentDescription = description
+                    selected = active
+                }
+                .testTag("quick_control_${control.id}")
                 .padding(horizontal = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            Icon(
+                painter = painterResource(quickControlIcon(control.id)),
+                contentDescription = null,
+                tint = if (active) OcAccent else OcTextPrimary,
+                modifier = Modifier.size(15.dp),
+            )
+            Spacer(Modifier.width(6.dp))
             Text(
-                text = text,
-                color = if (active) OcOnAccent else OcTextPrimary,
+                text = control.title,
+                color = if (active) OcAccent else Color(0xFFD5D3CD),
                 fontSize = 12.sp,
-                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                fontWeight = FontWeight.Medium,
                 maxLines = 1,
             )
+            if (control.valueLabel != null) {
+                Spacer(Modifier.width(5.dp))
+                Text(
+                    text = control.valueLabel,
+                    color = if (active) OcAccent else OcTextSecondary,
+                    fontFamily = OcFontMono,
+                    fontSize = 10.sp,
+                    maxLines = 1,
+                )
+            }
+        }
+        if (onMoreClick != null) {
+            Box(
+                modifier = Modifier
+                    .width(1.dp)
+                    .fillMaxHeight()
+                    .background(if (active) Color(0x4DFFB547) else OcLine),
+            )
+            Box(
+                modifier = Modifier
+                    .width(30.dp)
+                    .fillMaxHeight()
+                    .clickable(role = Role.Button, onClick = onMoreClick)
+                    .semantics {
+                        contentDescription = context.getString(R.string.ocui_quick_grid_style_cd)
+                    }
+                    .testTag("quick_control_${control.id}_more"),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_oc_chevron_down),
+                    contentDescription = null,
+                    tint = if (active) OcAccent else OcTextSecondary,
+                    modifier = Modifier.size(14.dp),
+                )
+            }
         }
     }
 }
@@ -3268,88 +3500,80 @@ private fun ModernTopBar(
     onVideoMode: () -> Unit,
     onMore: () -> Unit,
     onSettings: () -> Unit,
-    onFormatCycle: () -> Unit,
-    onFormatLongPress: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 10.dp, vertical = 10.dp),
+    Row(
+        modifier = modifier.padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
+        Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
             if (state.supportsFlash) {
                 val flashCd = context.getString(R.string.ocui_modern_flash_cd, state.flashLabel)
                 Surface(
                     modifier = Modifier
-                        .align(Alignment.CenterStart)
-                        .size(40.dp)
-                        .clip(CircleShape)
+                        .height(44.dp)
+                        .clip(RoundedCornerShape(11.dp))
                         .clickable(role = Role.Button, onClick = onFlash)
                         .semantics { contentDescription = flashCd }
                         .testTag("modern_flash"),
-                    shape = CircleShape,
+                    shape = RoundedCornerShape(11.dp),
                     color = OcBarSurface,
-                    border = BorderStroke(1.dp, OcStroke),
+                    border = BorderStroke(1.dp, OcLineStrong),
                 ) {
-                    // Icon-only button: the flash mode stays available via content description
-                    // (and the upstream toast), without a text label widening the top bar.
-                    Box(
-                        modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center,
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(
                             painter = painterResource(state.flashIconRes),
                             contentDescription = null,
                             tint = OcTextPrimary,
-                            modifier = Modifier.size(20.dp),
+                            modifier = Modifier.size(17.dp),
+                        )
+                        Spacer(Modifier.width(5.dp))
+                        Text(
+                            text = state.flashLabel,
+                            color = OcTextPrimary,
+                            fontFamily = OcFontDisplay,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = 0.2.sp,
+                            maxLines = 1,
                         )
                     }
                 }
             }
+        }
 
-            Row(
-                modifier = Modifier.align(Alignment.Center),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                ModeSwitch(
-                    isVideo = state.isVideo,
-                    enabled = state.ready && !state.isVideoRecording && !state.isBusy,
-                    onPhotoMode = onPhotoMode,
-                    onVideoMode = onVideoMode,
-                )
-                // Capture format sits next to PHOTO/VIDEO and is shown only in photo mode.
-                // Tap cycles the three formats; holding opens the three-option dialog.
-                if (state.formatVisible) {
-                    Spacer(Modifier.width(4.dp))
-                    FormatCyclePill(
-                        format = state.effectiveFormat,
-                        onClick = onFormatCycle,
-                        onLongClick = onFormatLongPress,
-                    )
-                }
-            }
+        ModeSwitch(
+            isVideo = state.isVideo,
+            enabled = state.ready && !state.isVideoRecording && !state.isBusy,
+            onPhotoMode = onPhotoMode,
+            onVideoMode = onVideoMode,
+        )
 
-            Row(
-                modifier = Modifier.align(Alignment.CenterEnd),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                RoundIconButton(
-                    iconRes = R.drawable.popup,
-                    contentDescription = context.getString(R.string.ocui_modern_more_cd),
-                    onClick = onMore,
-                    modifier = Modifier.testTag("modern_more"),
-                )
-                Spacer(Modifier.width(6.dp))
-                RoundIconButton(
-                    iconRes = R.drawable.settings,
-                    contentDescription = context.getString(R.string.ocui_modern_settings_cd),
-                    onClick = onSettings,
-                    modifier = Modifier.testTag("modern_settings"),
-                )
-            }
+        Row(
+            modifier = Modifier.weight(1f),
+            horizontalArrangement = Arrangement.End,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            RoundIconButton(
+                iconRes = R.drawable.ic_oc_more,
+                contentDescription = context.getString(R.string.ocui_modern_more_cd),
+                onClick = onMore,
+                modifier = Modifier.testTag("modern_more"),
+            )
+            Spacer(Modifier.width(6.dp))
+            RoundIconButton(
+                iconRes = R.drawable.settings,
+                contentDescription = context.getString(R.string.ocui_modern_settings_cd),
+                onClick = onSettings,
+                modifier = Modifier.testTag("modern_settings"),
+            )
         }
     }
+}
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -3357,15 +3581,17 @@ private fun FormatCyclePill(
     format: CaptureFormat,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val label = formatLabel(format)
     val contentDescription = context.getString(R.string.ocui_format_top_cd, label)
     Surface(
-        modifier = Modifier
-            .height(40.dp)
-            .clip(CircleShape)
+        modifier = modifier
+            .height(44.dp)
+            .widthIn(min = 48.dp)
+            .clip(RoundedCornerShape(9.dp))
             .combinedClickable(
                 role = Role.Button,
                 onClick = onClick,
@@ -3376,29 +3602,22 @@ private fun FormatCyclePill(
             )
             .semantics { this.contentDescription = contentDescription }
             .testTag("format_cycle"),
-        shape = CircleShape,
-        color = OcBarSurface,
-        border = BorderStroke(1.dp, OcStroke),
+        shape = RoundedCornerShape(9.dp),
+        color = OcSurface,
+        border = BorderStroke(1.dp, OcLine),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxHeight()
-                .padding(horizontal = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        Box(
+            modifier = Modifier.padding(horizontal = 10.dp),
+            contentAlignment = Alignment.Center,
         ) {
             Text(
                 text = label,
-                color = if (format == CaptureFormat.JPG) OcTextPrimary else OcAccent,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold,
+                color = if (format == CaptureFormat.JPG) Color(0xFFE8E5DF) else OcAccent,
+                fontFamily = OcFontMono,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Medium,
+                letterSpacing = 0.4.sp,
                 maxLines = 1,
-            )
-            Spacer(Modifier.width(3.dp))
-            Text(
-                text = "›",
-                color = OcTextSecondary,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Bold,
             )
         }
     }
@@ -3416,14 +3635,16 @@ private fun RoundIconButton(
     contentDescription: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    sizeDp: Int = 40,
+    sizeDp: Int = 44,
+    cornerDp: Int = 11,
 ) {
+    val shape = RoundedCornerShape(cornerDp.dp)
     Box(
         modifier = modifier
             .size(sizeDp.dp)
-            .clip(CircleShape)
+            .clip(shape)
             .background(OcBarSurface)
-            .border(1.dp, OcStroke, CircleShape)
+            .border(1.dp, OcLineStrong, shape)
             .clickable(role = Role.Button, onClick = onClick)
             .semantics { this.contentDescription = contentDescription },
         contentAlignment = Alignment.Center,
@@ -3432,7 +3653,7 @@ private fun RoundIconButton(
             painter = painterResource(iconRes),
             contentDescription = null,
             tint = OcTextPrimary,
-            modifier = Modifier.size((sizeDp * 0.5f).dp),
+            modifier = Modifier.size((sizeDp * 0.48f).dp),
         )
     }
 }
@@ -3447,16 +3668,17 @@ private fun ModeSwitch(
 ) {
     val context = LocalContext.current
     Surface(
-        modifier = modifier.height(40.dp),
-        shape = CircleShape,
+        modifier = modifier.height(44.dp),
+        shape = RoundedCornerShape(11.dp),
         color = OcBarSurface,
-        border = BorderStroke(1.dp, OcStroke),
+        border = BorderStroke(1.dp, OcLineStrong),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxHeight()
                 .padding(3.dp),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             ModeSegment(
                 label = context.getString(R.string.ocui_modern_photo),
@@ -3490,8 +3712,9 @@ private fun ModeSegment(
     Box(
         modifier = Modifier
             .fillMaxHeight()
-            .clip(CircleShape)
-            .background(if (selected) OcAccent else Color.Transparent)
+            .widthIn(min = 52.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (selected) OcTextPrimary else Color.Transparent)
             .clickable(
                 enabled = enabled && !selected,
                 role = Role.Tab,
@@ -3499,14 +3722,15 @@ private fun ModeSegment(
             )
             .semantics { this.contentDescription = contentDescription }
             .testTag(testTag)
-            .padding(horizontal = 7.dp),
+            .padding(horizontal = 12.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
-            text = label,
-            color = if (selected) OcOnAccent else if (enabled) OcTextPrimary else OcTextSecondary,
+            text = label.uppercase(Locale.ROOT),
+            color = if (selected) Color(0xFF101216) else if (enabled) Color(0xFFD9D7D1) else OcTextSecondary,
+            fontFamily = OcFontDisplay,
             fontSize = 11.sp,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            fontWeight = FontWeight.SemiBold,
             letterSpacing = 0.6.sp,
             maxLines = 1,
         )
@@ -3516,11 +3740,16 @@ private fun ModeSegment(
 // ----- Bottom controls --------------------------------------------------------------------------
 
 @Composable
-private fun RecordingChip() {
+private fun RecordingChip(modifier: Modifier = Modifier) {
     val context = LocalContext.current
-    Surface(shape = CircleShape, color = Color(0xF212161C), border = BorderStroke(1.dp, OcStroke)) {
+    Surface(
+        modifier = modifier.testTag("recording_chip"),
+        shape = RoundedCornerShape(8.dp),
+        color = Color(0xDB08090C),
+        border = BorderStroke(1.dp, Color(0x73FF5D5D)),
+    ) {
         Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+            modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
@@ -3532,12 +3761,233 @@ private fun RecordingChip() {
             Spacer(Modifier.width(7.dp))
             Text(
                 text = context.getString(R.string.ocui_modern_recording),
-                color = OcTextPrimary,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 0.5.sp,
+                color = Color(0xFFFFE9E9),
+                fontFamily = OcFontMono,
+                fontSize = 11.sp,
+                letterSpacing = 0.4.sp,
             )
         }
+    }
+}
+
+@Composable
+private fun PhotoDeckRow(
+    state: CameraScreenState,
+    onFormatCycle: () -> Unit,
+    onFormatLongClick: () -> Unit,
+    onSelectLens: (String) -> Unit,
+    onEditLenses: () -> Unit,
+) {
+    val context = LocalContext.current
+    val showRearLenses = state.selectedLensId != null && state.quickLenses.isNotEmpty()
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 14.dp, end = 14.dp, top = 9.dp, bottom = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        FormatCyclePill(
+            format = state.effectiveFormat,
+            onClick = onFormatCycle,
+            onLongClick = onFormatLongClick,
+        )
+        Spacer(Modifier.width(8.dp))
+        Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
+            if (showRearLenses) {
+                QuickLensPill(
+                    lenses = state.quickLenses,
+                    selectedId = state.selectedLensId,
+                    onSelect = onSelectLens,
+                )
+            } else {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = OcSurface,
+                    border = BorderStroke(1.dp, OcLine),
+                ) {
+                    Text(
+                        text = context.getString(R.string.ocui_camera_front),
+                        color = OcTextSecondary,
+                        fontFamily = OcFontDisplay,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        letterSpacing = 0.3.sp,
+                        maxLines = 1,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 13.dp),
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.width(8.dp))
+        if (showRearLenses) {
+            Row(
+                modifier = Modifier
+                    .height(44.dp)
+                    .clip(RoundedCornerShape(9.dp))
+                    .clickable(role = Role.Button, onClick = onEditLenses)
+                    .semantics { contentDescription = context.getString(R.string.ocui_lens_edit) }
+                    .testTag("quick_lens_edit")
+                    .padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_oc_layers),
+                    contentDescription = null,
+                    tint = OcTextSecondary,
+                    modifier = Modifier.size(15.dp),
+                )
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    text = context.getString(R.string.ocui_lens_edit),
+                    color = OcTextSecondary,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                )
+            }
+        } else {
+            Spacer(Modifier.width(44.dp))
+        }
+    }
+}
+
+@Composable
+private fun VideoSummary(
+    state: CameraScreenState,
+    onOpenMore: () -> Unit,
+) {
+    val context = LocalContext.current
+    val quality = state.videoResolutionEntries.getOrNull(state.videoResolutionIndex)
+        ?: context.getString(R.string.video_quality)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(role = Role.Button, onClick = onOpenMore)
+                    .testTag("video_summary_quality")
+                    .padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = quality,
+                    color = OcTextPrimary,
+                    fontFamily = OcFontDisplay,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                Spacer(Modifier.width(6.dp))
+                Icon(
+                    painter = painterResource(R.drawable.ic_oc_chevron_down),
+                    contentDescription = null,
+                    tint = OcTextSecondary,
+                    modifier = Modifier.size(15.dp),
+                )
+            }
+            if (state.videoRecordAudio) {
+                Row(
+                    modifier = Modifier.height(20.dp),
+                    verticalAlignment = Alignment.Bottom,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    for (barHeight in listOf(7, 14, 18, 10, 5)) {
+                        Box(
+                            modifier = Modifier
+                                .width(4.dp)
+                                .height(barHeight.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(OcReady),
+                        )
+                    }
+                }
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = context.getString(
+                    R.string.ocui_camera_depth_separator,
+                    state.videoStabilizationLabel,
+                    state.videoOutputFormatLabel,
+                ),
+                color = OcTextFaint,
+                fontFamily = OcFontMono,
+                fontSize = 9.5.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(Modifier.width(8.dp))
+            val maxDuration = if (state.videoMaxDurationLabel == "unlimited") {
+                context.getString(R.string.ocui_camera_fps_unlimited)
+            } else {
+                state.videoMaxDurationLabel
+            }
+            Text(
+                text = context.getString(R.string.ocui_camera_max_prefix, maxDuration),
+                color = OcTextFaint,
+                fontFamily = OcFontMono,
+                fontSize = 9.5.sp,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+@Composable
+private fun FinderReadout(
+    state: CameraScreenState,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val text = if (!state.isVideo) {
+        val mode = state.photoModes.firstOrNull { it.selected }?.shortLabel
+            ?: state.photoModes.firstOrNull()?.shortLabel
+        listOfNotNull(
+            mode,
+            state.resolutionEntries.getOrNull(state.resolutionIndex),
+            formatLabel(state.effectiveFormat),
+        ).joinToString("  ·  ")
+    } else {
+        listOfNotNull(
+            state.videoResolutionEntries.getOrNull(state.videoResolutionIndex),
+            state.videoStabilizationLabel,
+        ).joinToString("  ·  ")
+    }
+    if (text.isBlank()) return
+    Box(
+        modifier = modifier
+            .widthIn(max = 230.dp)
+            .clip(RoundedCornerShape(7.dp))
+            .background(Color(0xD108090C))
+            .testTag("finder_readout")
+            .padding(horizontal = 8.dp, vertical = 5.dp),
+    ) {
+        Text(
+            text = text,
+            color = Color(0xFFEAE7DF),
+            fontFamily = OcFontDisplay,
+            fontSize = 10.5.sp,
+            fontWeight = FontWeight.Medium,
+            letterSpacing = 0.2.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -3554,16 +4004,17 @@ private fun BottomActionRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 22.dp),
+            .padding(start = 24.dp, end = 24.dp, top = 6.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+            val galleryShape = RoundedCornerShape(13.dp)
             Box(
                 modifier = Modifier
-                    .size(54.dp)
-                    .clip(CircleShape)
-                    .background(OcBarSurface)
-                    .border(1.dp, OcStroke, CircleShape)
+                    .size(52.dp)
+                    .clip(galleryShape)
+                    .background(OcSurface)
+                    .border(1.dp, OcLineStrong, galleryShape)
                     .clickable(role = Role.Button, onClick = onGallery)
                     .semantics {
                         contentDescription = context.getString(R.string.ocui_modern_gallery_cd)
@@ -3582,7 +4033,7 @@ private fun BottomActionRow(
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .fillMaxSize()
-                            .clip(CircleShape),
+                            .clip(galleryShape),
                     )
                 } else {
                     Icon(
@@ -3599,13 +4050,26 @@ private fun BottomActionRow(
 
         Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
             if (state.canSwitchCamera) {
-                RoundIconButton(
-                    iconRes = R.drawable.switch_camera,
-                    contentDescription = context.getString(R.string.ocui_modern_switch_camera_cd),
-                    onClick = onSwitchCamera,
-                    sizeDp = 54,
-                    modifier = Modifier.testTag("switch_camera"),
-                )
+                Box(
+                    modifier = Modifier
+                        .size(52.dp)
+                        .clip(CircleShape)
+                        .background(OcSurface)
+                        .border(1.dp, OcLineStrong, CircleShape)
+                        .clickable(role = Role.Button, onClick = onSwitchCamera)
+                        .semantics {
+                            contentDescription = context.getString(R.string.ocui_modern_switch_camera_cd)
+                        }
+                        .testTag("switch_camera"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.switch_camera),
+                        contentDescription = null,
+                        tint = OcTextPrimary,
+                        modifier = Modifier.size(23.dp),
+                    )
+                }
             }
         }
     }
@@ -3625,22 +4089,22 @@ private fun ShutterButton(
     }
     Box(
         modifier = Modifier
-            .size(86.dp)
+            .size(78.dp)
             .clip(CircleShape)
             .clickable(enabled = state.ready, role = Role.Button, onClick = onClick)
             .semantics { contentDescription = cd }
             .testTag("shutter"),
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val strokeWidth = 3.dp.toPx()
+            val strokeWidth = 3.5.dp.toPx()
             val ringRadius = (size.minDimension - strokeWidth) / 2f
             drawCircle(
-                color = if (recording) OcRecording else OcTextPrimary.copy(alpha = 0.9f),
+                color = if (recording) OcRecording else OcTextPrimary,
                 radius = ringRadius,
                 style = Stroke(width = strokeWidth),
             )
             if (recording) {
-                val side = 28.dp.toPx()
+                val side = 40.dp.toPx()
                 drawRoundRect(
                     color = OcRecording,
                     topLeft = Offset(center.x - side / 2f, center.y - side / 2f),
@@ -3651,7 +4115,7 @@ private fun ShutterButton(
                 drawCircle(
                     color = (if (state.isVideo) OcRecording else OcShutter)
                         .copy(alpha = if (state.ready) 1f else 0.45f),
-                    radius = 33.dp.toPx(),
+                    radius = 30.dp.toPx(),
                 )
             }
         }
@@ -3665,114 +4129,40 @@ private fun QuickLensPill(
     lenses: List<QuickLens>,
     selectedId: String?,
     onSelect: (String) -> Unit,
-    onEdit: () -> Unit,
 ) {
     val context = LocalContext.current
     Surface(
-        shape = CircleShape,
-        color = OcBarSurface,
-        border = BorderStroke(1.dp, OcStroke),
+        shape = RoundedCornerShape(12.dp),
+        color = OcSurface,
+        border = BorderStroke(1.dp, OcLine),
         modifier = Modifier.testTag("quick_lens_pill"),
     ) {
         Row(
-            modifier = Modifier.padding(4.dp),
+            modifier = Modifier.padding(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             for (lens in lenses) {
                 val selected = lens.physicalId == selectedId
                 Box(
                     modifier = Modifier
-                        .height(34.dp)
-                        .clip(RoundedCornerShape(17.dp))
+                        .height(38.dp)
+                        .widthIn(min = 44.dp)
+                        .clip(RoundedCornerShape(9.dp))
                         .background(if (selected) OcAccent else Color.Transparent)
                         .clickable(role = Role.Button) { onSelect(lens.physicalId) }
                         .semantics {
                             contentDescription = context.getString(R.string.ocui_lens_select_cd, lens.label)
                         }
-                        .padding(horizontal = 13.dp),
+                        .padding(horizontal = 8.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
                         text = lens.label,
-                        color = if (selected) OcOnAccent else OcTextPrimary,
+                        color = if (selected) OcOnAccent else Color(0xFFCFCDC7),
+                        fontFamily = OcFontDisplay,
                         fontSize = 12.sp,
-                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                        maxLines = 1,
-                    )
-                }
-            }
-            Box(
-                modifier = Modifier
-                    .padding(horizontal = 4.dp)
-                    .width(1.dp)
-                    .height(18.dp)
-                    .background(Color.White.copy(alpha = 0.27f)),
-            )
-            Box(
-                modifier = Modifier
-                    .height(34.dp)
-                    .clip(RoundedCornerShape(17.dp))
-                    .clickable(role = Role.Button, onClick = onEdit)
-                    .semantics { contentDescription = context.getString(R.string.ocui_lens_edit) }
-                    .padding(horizontal = 12.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = context.getString(R.string.ocui_lens_edit),
-                    color = OcAccent,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun FormatOptionsRow(
-    effective: CaptureFormat,
-    rawAvailable: Boolean,
-    onSelect: (CaptureFormat) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val context = LocalContext.current
-    Surface(
-        shape = CircleShape,
-        color = OcBarSurface,
-        border = BorderStroke(1.dp, OcStroke),
-        modifier = modifier.testTag("format_options"),
-    ) {
-        Row(
-            modifier = Modifier.padding(4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            for (format in CaptureFormat.values()) {
-                val selected = format == effective
-                val enabled = !format.savesRaw || rawAvailable
-                val label = formatLabel(format)
-                val cd = when (format) {
-                    CaptureFormat.JPG -> context.getString(R.string.ocui_format_cd_jpg)
-                    CaptureFormat.RAW -> context.getString(R.string.ocui_format_cd_raw)
-                    CaptureFormat.JPG_RAW -> context.getString(R.string.ocui_format_cd_jpg_raw)
-                }
-                Box(
-                    modifier = Modifier
-                        .height(42.dp)
-                        .clip(RoundedCornerShape(21.dp))
-                        .background(if (selected) OcAccent else Color.Transparent)
-                        .clickable(role = Role.Button) { onSelect(format) }
-                        .semantics { contentDescription = cd }
-                        .alpha(if (enabled) 1f else 0.32f)
-                        .testTag("format_option_${format.name}")
-                        .padding(horizontal = 16.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = label,
-                        color = if (selected) OcOnAccent else OcTextPrimary,
-                        fontSize = 13.sp,
-                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                        fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                     )
                 }
@@ -3794,32 +4184,94 @@ private fun FormatSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(start = 20.dp, end = 20.dp, bottom = 24.dp)
+                .padding(start = 18.dp, end = 12.dp, bottom = 24.dp)
                 .testTag("format_sheet"),
-            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             SheetHandle()
-            Box(modifier = Modifier.fillMaxWidth()) {
+            Box(modifier = Modifier.padding(horizontal = 0.dp)) {
                 SheetHeader(
                     title = context.getString(R.string.ocui_format_dialog_title),
                     onDone = onDismiss,
                 )
             }
             Text(
-                text = context.getString(R.string.ocui_format_dialog_subtitle),
+                text = context.getString(R.string.ocui_format_sheet_subtitle, formatLabel(effective)),
                 color = OcTextSecondary,
-                fontSize = 13.sp,
+                fontSize = 12.5.sp,
                 lineHeight = 18.sp,
+                modifier = Modifier.padding(end = 6.dp, top = 4.dp, bottom = 14.dp),
+            )
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 4.dp),
-            )
-            Spacer(Modifier.height(18.dp))
-            FormatOptionsRow(
-                effective = effective,
-                rawAvailable = rawAvailable,
-                onSelect = onSelect,
-            )
+                    .padding(end = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                for (format in CaptureFormat.values()) {
+                    val selected = format == effective
+                    val enabled = !format.savesRaw || rawAvailable
+                    val label = formatLabel(format)
+                    val description = when (format) {
+                        CaptureFormat.JPG -> context.getString(R.string.ocui_format_jpg_desc)
+                        CaptureFormat.RAW -> context.getString(R.string.ocui_format_raw_desc)
+                        CaptureFormat.JPG_RAW -> context.getString(R.string.ocui_format_jpg_raw_desc)
+                    }
+                    val shape = RoundedCornerShape(12.dp)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 62.dp)
+                            .clip(shape)
+                            .background(if (selected) OcAccentSoft else OcCardDeep)
+                            .border(1.dp, if (selected) Color(0x8CFFB547) else OcLine, shape)
+                            .clickable(enabled = enabled, role = Role.RadioButton) { onSelect(format) }
+                            .semantics {
+                                contentDescription = "$label. $description"
+                                this.selected = selected
+                            }
+                            .alpha(if (enabled) 1f else 0.42f)
+                            .testTag("format_option_${format.name}")
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(22.dp)
+                                .clip(CircleShape)
+                                .background(if (selected) OcAccent else Color.Transparent)
+                                .border(1.5.dp, if (selected) OcAccent else OcLineStrong, CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (selected) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_oc_check),
+                                    contentDescription = null,
+                                    tint = OcOnAccent,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                            }
+                        }
+                        Spacer(Modifier.width(11.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (format == CaptureFormat.JPG_RAW) "JPG + RAW" else label,
+                                color = OcTextPrimary,
+                                fontFamily = OcFontDisplay,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                lineHeight = 19.sp,
+                            )
+                            Text(
+                                text = description,
+                                color = OcTextSecondary,
+                                fontSize = 12.sp,
+                                lineHeight = 17.sp,
+                                modifier = Modifier.padding(top = 3.dp),
+                            )
+                        }
+                    }
+                }
+            }
             if (!rawAvailable) {
                 Text(
                     text = context.getString(R.string.ocui_format_raw_unavailable),
@@ -3828,14 +4280,26 @@ private fun FormatSheet(
                     modifier = Modifier.padding(top = 12.dp),
                 )
             }
-            Spacer(Modifier.height(12.dp))
-            Text(
-                text = context.getString(R.string.ocui_format_dialog_note),
-                color = OcTextSecondary,
-                fontSize = 12.sp,
-                lineHeight = 16.sp,
-                modifier = Modifier.fillMaxWidth(),
-            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 14.dp, end = 6.dp),
+                verticalAlignment = Alignment.Top,
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_oc_info),
+                    contentDescription = null,
+                    tint = OcAccent,
+                    modifier = Modifier.padding(top = 2.dp).size(15.dp),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = context.getString(R.string.ocui_format_sheet_note),
+                    color = OcTextSecondary,
+                    fontSize = 12.sp,
+                    lineHeight = 18.sp,
+                )
+            }
         }
     }
 }
@@ -3894,13 +4358,13 @@ private fun MoreSheet(
             onSelectIndex = onSelect,
         )
     }
-    SheetPanel(onDismiss = onDismiss, color = OcMoreSheetSurface) {
+    SheetPanel(onDismiss = onDismiss, color = OcSurface) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
                 .verticalScroll(rememberScrollState())
-                .padding(start = 20.dp, end = 20.dp, bottom = 22.dp)
+                .padding(start = 18.dp, end = 18.dp, bottom = 22.dp)
                 .testTag("more_sheet"),
         ) {
             SheetHandle()
@@ -3911,32 +4375,31 @@ private fun MoreSheet(
             Text(
                 text = context.getString(R.string.ocui_more_subtitle),
                 color = OcTextSecondary,
-                fontSize = 13.sp,
+                fontSize = 12.5.sp,
                 lineHeight = 18.sp,
-                modifier = Modifier.padding(top = 4.dp),
+                modifier = Modifier.padding(top = 4.dp, end = 44.dp),
             )
 
             if (!state.isVideo && state.photoModes.isNotEmpty()) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 18.dp, bottom = 8.dp),
+                        .padding(top = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = context.getString(R.string.ocui_more_photo_mode),
-                        color = OcTextSecondary,
-                        fontSize = 11.sp,
+                        text = context.getString(R.string.ocui_more_photo_mode).uppercase(Locale.ROOT),
+                        color = OcTextFaint,
+                        fontFamily = OcFontDisplay,
+                        fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.1.sp,
+                        letterSpacing = 1.3.sp,
                         modifier = Modifier.weight(1f),
                     )
                     Box(
                         modifier = Modifier
-                            .size(28.dp)
-                            .clip(CircleShape)
-                            .background(OcRaised)
-                            .border(1.dp, OcStroke, CircleShape)
+                            .size(44.dp)
+                            .clip(RoundedCornerShape(10.dp))
                             .clickable(role = Role.Button, onClick = onShowPhotoModeHelp)
                             .semantics {
                                 contentDescription = context.getString(R.string.ocui_more_photo_mode_help_cd)
@@ -3944,31 +4407,31 @@ private fun MoreSheet(
                             .testTag("photo_mode_help"),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text(
-                            text = "?",
-                            color = OcAccent,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Bold,
+                        Icon(
+                            painter = painterResource(R.drawable.ic_oc_help),
+                            contentDescription = null,
+                            tint = OcAccent,
+                            modifier = Modifier.size(20.dp),
                         )
                     }
                 }
-                // Compact two-column grid with short labels; full names/explanations live in the
-                // inline help sheet opened by the "?" button.
+                Spacer(Modifier.height(2.dp))
                 for (row in state.photoModes.chunked(2)) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(bottom = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            .padding(bottom = 7.dp),
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
                     ) {
                         for (option in row) {
                             val selected = option.selected
                             val shortKey = option.prefValue.removePrefix("preference_photo_mode_")
                             val highlighted = targetTag == "photo_mode_$shortKey"
-                            Box(
+                            val shape = RoundedCornerShape(10.dp)
+                            Row(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(40.dp)
+                                    .heightIn(min = 46.dp)
                                     .then(
                                         if (highlighted) {
                                             Modifier.bringIntoViewRequester(targetRequester)
@@ -3976,14 +4439,12 @@ private fun MoreSheet(
                                             Modifier
                                         },
                                     )
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(if (selected) OcAccent else OcRaised)
-                                    .then(
-                                        if (highlighted) {
-                                            Modifier.border(1.5.dp, OcAccent, RoundedCornerShape(12.dp))
-                                        } else {
-                                            Modifier
-                                        },
+                                    .clip(shape)
+                                    .background(if (selected) OcAccentSoft else OcCardDeep)
+                                    .border(
+                                        1.dp,
+                                        if (highlighted) OcAccent else if (selected) Color(0x94FFB547) else OcLine,
+                                        shape,
                                     )
                                     .clickable(enabled = !selected, role = Role.RadioButton) {
                                         onPhotoMode(option.prefValue)
@@ -3993,14 +4454,34 @@ private fun MoreSheet(
                                         this.selected = selected
                                     }
                                     .testTag("photo_mode_$shortKey")
-                                    .padding(horizontal = 8.dp),
-                                contentAlignment = Alignment.Center,
+                                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(17.dp)
+                                        .clip(CircleShape)
+                                        .background(if (selected) OcAccent else Color.Transparent)
+                                        .border(1.5.dp, if (selected) OcAccent else OcLineStrong, CircleShape),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    if (selected) {
+                                        Icon(
+                                            painter = painterResource(R.drawable.ic_oc_check),
+                                            contentDescription = null,
+                                            tint = OcOnAccent,
+                                            modifier = Modifier.size(11.dp),
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.width(7.dp))
                                 Text(
                                     text = option.shortLabel,
-                                    color = if (selected) OcOnAccent else OcTextPrimary,
-                                    fontSize = 12.sp,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                    color = if (selected) OcAccent else Color(0xFFD8D6D0),
+                                    fontFamily = OcFontDisplay,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                    lineHeight = 16.sp,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
@@ -4013,235 +4494,228 @@ private fun MoreSheet(
                 }
             }
 
-            if (!state.isVideo && state.resolutionEntries.isNotEmpty()) {
-                val label = context.getString(R.string.ocui_more_resolution)
-                MoreStepperRow(
-                    label = label,
-                    value = state.resolutionEntries.getOrNull(state.resolutionIndex).orEmpty(),
-                    canPrev = state.resolutionIndex > 0,
-                    canNext = state.resolutionIndex < state.resolutionEntries.lastIndex,
-                    onPrev = { onStepResolution(-1) },
-                    onNext = { onStepResolution(1) },
-                    onValueClick = {
-                        openPicker(
-                            "resolution", label, state.resolutionEntries, state.resolutionIndex, onSelectResolution,
-                        )
-                    },
-                    tag = "resolution",
-                    modifier = Modifier.then(targetModifier("resolution")).padding(top = 8.dp),
-                    highlighted = targetTag == "resolution",
-                )
-            }
-            if (state.isVideo && state.videoResolutionEntries.isNotEmpty()) {
-                val label = context.getString(R.string.video_quality)
-                MoreStepperRow(
-                    label = label,
-                    value = state.videoResolutionEntries.getOrNull(state.videoResolutionIndex).orEmpty(),
-                    canPrev = state.videoResolutionIndex > 0,
-                    canNext = state.videoResolutionIndex < state.videoResolutionEntries.lastIndex,
-                    onPrev = { onStepVideoResolution(-1) },
-                    onNext = { onStepVideoResolution(1) },
-                    onValueClick = {
-                        openPicker(
-                            "video_resolution", label, state.videoResolutionEntries,
-                            state.videoResolutionIndex, onSelectVideoResolution,
-                        )
-                    },
-                    tag = "video_resolution",
-                    modifier = Modifier.then(targetModifier("video_resolution")).padding(top = 8.dp),
-                    highlighted = targetTag == "video_resolution",
-                )
-            }
-            if (state.whiteBalanceEntries.isNotEmpty()) {
-                val label = context.getString(R.string.white_balance)
-                MoreStepperRow(
-                    label = label,
-                    value = state.whiteBalanceEntries.getOrNull(state.whiteBalanceIndex).orEmpty(),
-                    canPrev = state.whiteBalanceIndex > 0,
-                    canNext = state.whiteBalanceIndex < state.whiteBalanceEntries.lastIndex,
-                    onPrev = { onStepWhiteBalance(-1) },
-                    onNext = { onStepWhiteBalance(1) },
-                    onValueClick = {
-                        openPicker(
-                            "white_balance", label, state.whiteBalanceEntries,
-                            state.whiteBalanceIndex, onSelectWhiteBalance,
-                        )
-                    },
-                    tag = "white_balance",
-                    modifier = Modifier.then(targetModifier("white_balance")).padding(top = 8.dp),
-                    highlighted = targetTag == "white_balance",
-                )
-            }
-
-            if (state.nrModeEntries.isNotEmpty()) {
-                val label = context.getString(R.string.preference_nr_mode)
-                MoreStepperRow(
-                    label = label,
-                    value = state.nrModeEntries.getOrNull(state.nrModeIndex).orEmpty(),
-                    canPrev = state.nrModeIndex > 0,
-                    canNext = state.nrModeIndex < state.nrModeEntries.lastIndex,
-                    onPrev = { onStepNrMode(-1) },
-                    onNext = { onStepNrMode(1) },
-                    onValueClick = {
-                        openPicker(
-                            "nr_mode", label, state.nrModeEntries, state.nrModeIndex, onSelectNrMode,
-                        )
-                    },
-                    tag = "nr_mode",
-                    modifier = Modifier.then(targetModifier("nr_mode")).padding(top = 8.dp),
-                    highlighted = targetTag == "nr_mode",
-                )
-            }
-            Spacer(Modifier.height(4.dp))
-            val timerLabel = context.getString(R.string.preference_timer)
-            MoreStepperRow(
-                label = timerLabel,
-                value = state.timerEntries.getOrNull(state.timerIndex).orEmpty(),
-                canPrev = state.timerIndex > 0,
-                canNext = state.timerIndex < state.timerEntries.lastIndex,
-                onPrev = { onStepTimer(-1) },
-                onNext = { onStepTimer(1) },
-                onValueClick = {
-                    openPicker("timer", timerLabel, state.timerEntries, state.timerIndex, onSelectTimer)
+            MoreSectionLabel(
+                if (state.isVideo) {
+                    context.getString(R.string.ocui_more_section_video_capture)
+                } else {
+                    context.getString(R.string.ocui_more_section_photo_capture)
                 },
-                tag = "timer",
-                modifier = Modifier.then(targetModifier("timer")).padding(top = 8.dp),
-                highlighted = targetTag == "timer",
             )
-            if (state.focusEntries.isNotEmpty()) {
-                val label = context.getString(R.string.focus_mode)
+            MoreCard {
+                var hasRow = false
+                if (!state.isVideo && state.resolutionEntries.isNotEmpty()) {
+                    val label = context.getString(R.string.ocui_more_resolution)
+                    MoreStepperRow(
+                        label = label,
+                        helper = context.getString(R.string.ocui_more_helper_resolution),
+                        value = state.resolutionEntries.getOrNull(state.resolutionIndex).orEmpty(),
+                        canPrev = state.resolutionIndex > 0,
+                        canNext = state.resolutionIndex < state.resolutionEntries.lastIndex,
+                        onPrev = { onStepResolution(-1) },
+                        onNext = { onStepResolution(1) },
+                        onValueClick = {
+                            openPicker(
+                                "resolution", label, state.resolutionEntries, state.resolutionIndex, onSelectResolution,
+                            )
+                        },
+                        tag = "resolution",
+                        modifier = Modifier.then(targetModifier("resolution")),
+                        highlighted = targetTag == "resolution",
+                    )
+                    hasRow = true
+                }
+                if (state.isVideo && state.videoResolutionEntries.isNotEmpty()) {
+                    if (hasRow) MoreRowDivider()
+                    val label = context.getString(R.string.video_quality)
+                    MoreStepperRow(
+                        label = label,
+                        helper = context.getString(R.string.ocui_more_helper_video_quality),
+                        value = state.videoResolutionEntries.getOrNull(state.videoResolutionIndex).orEmpty(),
+                        canPrev = state.videoResolutionIndex > 0,
+                        canNext = state.videoResolutionIndex < state.videoResolutionEntries.lastIndex,
+                        onPrev = { onStepVideoResolution(-1) },
+                        onNext = { onStepVideoResolution(1) },
+                        onValueClick = {
+                            openPicker(
+                                "video_resolution", label, state.videoResolutionEntries,
+                                state.videoResolutionIndex, onSelectVideoResolution,
+                            )
+                        },
+                        tag = "video_resolution",
+                        modifier = Modifier.then(targetModifier("video_resolution")),
+                        highlighted = targetTag == "video_resolution",
+                    )
+                    hasRow = true
+                }
+                if (state.whiteBalanceEntries.isNotEmpty()) {
+                    if (hasRow) MoreRowDivider()
+                    val label = context.getString(R.string.white_balance)
+                    MoreStepperRow(
+                        label = label,
+                        helper = context.getString(R.string.ocui_more_helper_white_balance),
+                        value = state.whiteBalanceEntries.getOrNull(state.whiteBalanceIndex).orEmpty(),
+                        canPrev = state.whiteBalanceIndex > 0,
+                        canNext = state.whiteBalanceIndex < state.whiteBalanceEntries.lastIndex,
+                        onPrev = { onStepWhiteBalance(-1) },
+                        onNext = { onStepWhiteBalance(1) },
+                        onValueClick = {
+                            openPicker(
+                                "white_balance", label, state.whiteBalanceEntries,
+                                state.whiteBalanceIndex, onSelectWhiteBalance,
+                            )
+                        },
+                        tag = "white_balance",
+                        modifier = Modifier.then(targetModifier("white_balance")),
+                        highlighted = targetTag == "white_balance",
+                    )
+                    hasRow = true
+                }
+                if (state.nrModeEntries.isNotEmpty()) {
+                    if (hasRow) MoreRowDivider()
+                    val label = context.getString(R.string.preference_nr_mode)
+                    MoreStepperRow(
+                        label = label,
+                        helper = context.getString(R.string.ocui_more_helper_nr_mode),
+                        value = state.nrModeEntries.getOrNull(state.nrModeIndex).orEmpty(),
+                        canPrev = state.nrModeIndex > 0,
+                        canNext = state.nrModeIndex < state.nrModeEntries.lastIndex,
+                        onPrev = { onStepNrMode(-1) },
+                        onNext = { onStepNrMode(1) },
+                        onValueClick = {
+                            openPicker(
+                                "nr_mode", label, state.nrModeEntries, state.nrModeIndex, onSelectNrMode,
+                            )
+                        },
+                        tag = "nr_mode",
+                        modifier = Modifier.then(targetModifier("nr_mode")),
+                        highlighted = targetTag == "nr_mode",
+                    )
+                    hasRow = true
+                }
+                if (hasRow) MoreRowDivider()
+                val timerLabel = context.getString(R.string.preference_timer)
                 MoreStepperRow(
-                    label = label,
-                    value = state.focusEntries.getOrNull(state.focusIndex).orEmpty(),
-                    canPrev = state.focusIndex > 0,
-                    canNext = state.focusIndex < state.focusEntries.lastIndex,
-                    onPrev = { onStepFocus(-1) },
-                    onNext = { onStepFocus(1) },
+                    label = timerLabel,
+                    helper = context.getString(R.string.ocui_more_helper_timer),
+                    value = state.timerEntries.getOrNull(state.timerIndex).orEmpty(),
+                    canPrev = state.timerIndex > 0,
+                    canNext = state.timerIndex < state.timerEntries.lastIndex,
+                    onPrev = { onStepTimer(-1) },
+                    onNext = { onStepTimer(1) },
                     onValueClick = {
-                        openPicker("focus", label, state.focusEntries, state.focusIndex, onSelectFocus)
+                        openPicker("timer", timerLabel, state.timerEntries, state.timerIndex, onSelectTimer)
                     },
-                    tag = "focus",
-                    modifier = Modifier.then(targetModifier("focus")).padding(top = 8.dp),
-                    highlighted = targetTag == "focus",
+                    tag = "timer",
+                    modifier = Modifier.then(targetModifier("timer")),
+                    highlighted = targetTag == "timer",
                 )
-            }
-            if (!state.isVideo && state.repeatEntries.isNotEmpty()) {
-                val label = context.getString(R.string.preference_burst_mode)
-                MoreStepperRow(
-                    label = label,
-                    value = state.repeatEntries.getOrNull(state.repeatIndex).orEmpty(),
-                    canPrev = state.repeatIndex > 0,
-                    canNext = state.repeatIndex < state.repeatEntries.lastIndex,
-                    onPrev = { onStepRepeat(-1) },
-                    onNext = { onStepRepeat(1) },
-                    onValueClick = {
-                        openPicker("repeat", label, state.repeatEntries, state.repeatIndex, onSelectRepeat)
-                    },
-                    tag = "repeat",
-                    modifier = Modifier.then(targetModifier("repeat")).padding(top = 8.dp),
-                    highlighted = targetTag == "repeat",
-                )
-            }
-            val gridLabel = context.getString(R.string.grid)
-            MoreStepperRow(
-                label = gridLabel,
-                value = state.gridEntries.getOrNull(state.gridIndex).orEmpty(),
-                canPrev = state.gridIndex > 0,
-                canNext = state.gridIndex < state.gridEntries.lastIndex,
-                onPrev = { onStepGrid(-1) },
-                onNext = { onStepGrid(1) },
-                onValueClick = {
-                    openPicker("grid", gridLabel, state.gridEntries, state.gridIndex, onSelectGrid)
-                },
-                tag = "grid",
-                modifier = Modifier.then(targetModifier("grid")).padding(top = 8.dp),
-                highlighted = targetTag == "grid",
-            )
-
-            if (state.supportsAutoStabilise) {
-                val checked = state.autoStabilise
-                val highlighted = targetTag == "more_auto_level"
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = OcRaised,
-                    border = if (highlighted) BorderStroke(1.5.dp, OcAccent) else null,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .then(targetModifier("more_auto_level"))
-                        .padding(top = 8.dp)
-                        .height(40.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .clickable(role = Role.Checkbox, onClick = onToggleAutoStabilise)
-                        .semantics { this.selected = checked }
-                        .testTag("more_auto_level"),
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(start = 14.dp, end = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = context.getString(R.string.preference_auto_stabilise),
-                            color = OcTextPrimary,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Medium,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Box(
-                            modifier = Modifier
-                                .size(20.dp)
-                                .clip(RoundedCornerShape(5.dp))
-                                .background(if (checked) OcAccent else Color.Transparent)
-                                .border(
-                                    width = 1.5.dp,
-                                    color = if (checked) OcAccent else OcTextSecondary,
-                                    shape = RoundedCornerShape(5.dp),
-                                ),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            if (checked) {
-                                Text(
-                                    text = "✓",
-                                    color = OcOnAccent,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Bold,
-                                )
-                            }
-                        }
-                    }
+                hasRow = true
+                if (state.focusEntries.isNotEmpty()) {
+                    if (hasRow) MoreRowDivider()
+                    val label = context.getString(R.string.focus_mode)
+                    MoreStepperRow(
+                        label = label,
+                        helper = context.getString(R.string.ocui_more_helper_focus),
+                        value = state.focusEntries.getOrNull(state.focusIndex).orEmpty(),
+                        canPrev = state.focusIndex > 0,
+                        canNext = state.focusIndex < state.focusEntries.lastIndex,
+                        onPrev = { onStepFocus(-1) },
+                        onNext = { onStepFocus(1) },
+                        onValueClick = {
+                            openPicker("focus", label, state.focusEntries, state.focusIndex, onSelectFocus)
+                        },
+                        tag = "focus",
+                        modifier = Modifier.then(targetModifier("focus")),
+                        highlighted = targetTag == "focus",
+                    )
+                    hasRow = true
+                }
+                if (!state.isVideo && state.repeatEntries.isNotEmpty()) {
+                    if (hasRow) MoreRowDivider()
+                    val label = context.getString(R.string.preference_burst_mode)
+                    MoreStepperRow(
+                        label = label,
+                        helper = context.getString(R.string.ocui_more_helper_repeat),
+                        value = state.repeatEntries.getOrNull(state.repeatIndex).orEmpty(),
+                        canPrev = state.repeatIndex > 0,
+                        canNext = state.repeatIndex < state.repeatEntries.lastIndex,
+                        onPrev = { onStepRepeat(-1) },
+                        onNext = { onStepRepeat(1) },
+                        onValueClick = {
+                            openPicker("repeat", label, state.repeatEntries, state.repeatIndex, onSelectRepeat)
+                        },
+                        tag = "repeat",
+                        modifier = Modifier.then(targetModifier("repeat")),
+                        highlighted = targetTag == "repeat",
+                    )
                 }
             }
 
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 12.dp)
-                    .height(1.dp)
-                    .background(OcStroke),
-            )
+            MoreSectionLabel(context.getString(R.string.ocui_more_section_guides))
+            MoreCard {
+                val gridLabel = context.getString(R.string.grid)
+                MoreStepperRow(
+                    label = gridLabel,
+                    helper = context.getString(R.string.ocui_more_helper_grid),
+                    value = state.gridEntries.getOrNull(state.gridIndex).orEmpty(),
+                    canPrev = state.gridIndex > 0,
+                    canNext = state.gridIndex < state.gridEntries.lastIndex,
+                    onPrev = { onStepGrid(-1) },
+                    onNext = { onStepGrid(1) },
+                    onValueClick = {
+                        openPicker("grid", gridLabel, state.gridEntries, state.gridIndex, onSelectGrid)
+                    },
+                    tag = "grid",
+                    modifier = Modifier.then(targetModifier("grid")),
+                    highlighted = targetTag == "grid",
+                )
+                if (state.supportsAutoStabilise) {
+                    MoreRowDivider()
+                    MoreSwitchRow(
+                        label = context.getString(R.string.preference_auto_stabilise),
+                        helper = context.getString(R.string.ocui_more_helper_auto_level),
+                        checked = state.autoStabilise,
+                        highlighted = targetTag == "more_auto_level",
+                        onToggle = onToggleAutoStabilise,
+                        tag = "more_auto_level",
+                        modifier = Modifier.then(targetModifier("more_auto_level")),
+                    )
+                }
+            }
+
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 6.dp)
+                    .padding(top = 18.dp)
+                    .heightIn(min = 54.dp)
                     .clip(RoundedCornerShape(12.dp))
+                    .background(OcAccentSoft)
+                    .border(1.dp, Color(0x5CFFB547), RoundedCornerShape(12.dp))
                     .clickable(role = Role.Button, onClick = onAllSettings)
                     .testTag("more_all_settings")
-                    .padding(horizontal = 4.dp, vertical = 12.dp),
+                    .padding(start = 14.dp, end = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                Icon(
+                    painter = painterResource(R.drawable.settings),
+                    contentDescription = null,
+                    tint = OcAccent,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.width(9.dp))
                 Text(
                     text = context.getString(R.string.ocui_more_all_settings),
                     color = OcAccent,
+                    fontFamily = OcFontDisplay,
                     fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.weight(1f),
                 )
-                Text(
-                    text = "›",
-                    color = OcAccent,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold,
+                Icon(
+                    painter = painterResource(R.drawable.ic_oc_chevron_right),
+                    contentDescription = null,
+                    tint = OcAccent,
+                    modifier = Modifier.size(18.dp),
                 )
             }
         }
@@ -4249,6 +4723,41 @@ private fun MoreSheet(
     picker?.let { request ->
         StepperValuePickerDialog(request = request, onDismiss = { picker = null })
     }
+}
+
+@Composable
+private fun MoreSectionLabel(title: String) {
+    Text(
+        text = title,
+        color = OcTextFaint,
+        fontFamily = OcFontDisplay,
+        fontSize = 10.sp,
+        fontWeight = FontWeight.Bold,
+        letterSpacing = 1.3.sp,
+        modifier = Modifier.padding(top = 18.dp, start = 2.dp, end = 2.dp, bottom = 8.dp),
+    )
+}
+
+@Composable
+private fun MoreCard(content: @Composable () -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(OcCardDeep)
+            .border(1.dp, OcLine, RoundedCornerShape(12.dp)),
+        content = { content() },
+    )
+}
+
+@Composable
+private fun MoreRowDivider() {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(1.dp)
+            .background(OcLine),
+    )
 }
 
 @Composable
@@ -4263,51 +4772,80 @@ private fun MoreStepperRow(
     tag: String,
     modifier: Modifier = Modifier,
     highlighted: Boolean = false,
+    helper: String? = null,
 ) {
     val context = LocalContext.current
-    Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = OcRaised,
-        border = if (highlighted) BorderStroke(1.5.dp, OcAccent) else null,
-        modifier = modifier.fillMaxWidth().height(40.dp),
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 58.dp)
+            .background(if (highlighted) OcAccentSoft else Color.Transparent)
+            .padding(start = 13.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
             Text(
                 text = label,
                 color = OcTextPrimary,
-                fontSize = 14.sp,
+                fontSize = 15.sp,
                 fontWeight = FontWeight.Medium,
+                lineHeight = 19.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(start = 6.dp).weight(1f),
             )
-            Text(
-                text = value,
-                color = OcAccent,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable(enabled = onValueClick != null, role = Role.Button) {
-                        onValueClick?.invoke()
-                    }
-                    .testTag("${tag}_value")
-                    .padding(horizontal = 6.dp, vertical = 8.dp),
-            )
+            if (helper != null) {
+                Text(
+                    text = helper,
+                    color = OcTextSecondary,
+                    fontSize = 11.5.sp,
+                    lineHeight = 15.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
+            }
+        }
+        Row(
+            modifier = Modifier
+                .height(44.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(OcCardDeep)
+                .border(1.dp, OcLine, RoundedCornerShape(10.dp)),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             StepperButton(
-                symbol = "‹",
+                symbol = "-",
                 contentDescription = context.getString(R.string.ocui_more_prev, label),
                 enabled = canPrev,
                 onClick = onPrev,
                 testTag = "${tag}_prev",
             )
-            Spacer(Modifier.width(4.dp))
+            Box(Modifier.width(1.dp).height(44.dp).background(OcLine))
+            Box(
+                modifier = Modifier
+                    .widthIn(min = 58.dp, max = 96.dp)
+                    .height(44.dp)
+                    .clickable(enabled = onValueClick != null, role = Role.Button) {
+                        onValueClick?.invoke()
+                    }
+                    .semantics(mergeDescendants = true) { }
+                    .testTag("${tag}_value")
+                    .padding(horizontal = 6.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = value,
+                    color = OcTextPrimary,
+                    fontFamily = OcFontDisplay,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Box(Modifier.width(1.dp).height(44.dp).background(OcLine))
             StepperButton(
-                symbol = "›",
+                symbol = "+",
                 contentDescription = context.getString(R.string.ocui_more_next, label),
                 enabled = canNext,
                 onClick = onNext,
@@ -4327,20 +4865,82 @@ private fun StepperButton(
 ) {
     Box(
         modifier = Modifier
-            .size(32.dp)
-            .clip(CircleShape)
-            .background(OcBarSurface)
+            .size(44.dp)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics { this.contentDescription = contentDescription }
-            .alpha(if (enabled) 1f else 0.32f)
+            .alpha(if (enabled) 1f else 0.42f)
             .testTag(testTag),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            text = symbol,
-            color = OcTextPrimary,
-            fontSize = 18.sp,
-            fontWeight = FontWeight.Bold,
+        Icon(
+            painter = painterResource(if (symbol == "+") R.drawable.ic_oc_add else R.drawable.ic_oc_remove),
+            contentDescription = null,
+            tint = if (enabled) OcTextPrimary else Color(0xFF555B67),
+            modifier = Modifier.size(16.dp),
+        )
+    }
+}
+
+@Composable
+private fun MoreSwitchRow(
+    label: String,
+    helper: String?,
+    checked: Boolean,
+    highlighted: Boolean,
+    onToggle: () -> Unit,
+    tag: String,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 58.dp)
+            .background(if (highlighted) OcAccentSoft else Color.Transparent)
+            .clickable(role = Role.Checkbox, onClick = onToggle)
+            .semantics { selected = checked }
+            .testTag(tag)
+            .padding(start = 13.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+            Text(
+                text = label,
+                color = OcTextPrimary,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Medium,
+                lineHeight = 19.sp,
+            )
+            if (helper != null) {
+                Text(
+                    text = helper,
+                    color = OcTextSecondary,
+                    fontSize = 11.5.sp,
+                    lineHeight = 15.sp,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
+            }
+        }
+        OcSwitch(checked = checked)
+    }
+}
+
+@Composable
+private fun OcSwitch(checked: Boolean) {
+    Box(
+        modifier = Modifier
+            .width(48.dp)
+            .height(28.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (checked) OcAccent else OcSwitchTrack)
+            .border(1.dp, if (checked) OcAccent else OcLineStrong, RoundedCornerShape(14.dp)),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Box(
+            modifier = Modifier
+                .padding(start = if (checked) 25.dp else 3.dp)
+                .size(20.dp)
+                .clip(CircleShape)
+                .background(if (checked) OcOnAccent else Color(0xFFA9ADB7)),
         )
     }
 }
@@ -4355,70 +4955,147 @@ private fun PausedPreviewOverlay(
     val context = LocalContext.current
     Column(
         modifier = modifier
-            .fillMaxWidth()
+            .fillMaxSize()
+            .background(Color(0xC7050609))
             .navigationBarsPadding()
-            .padding(horizontal = 24.dp, vertical = 28.dp),
+            .padding(horizontal = 18.dp, vertical = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.SpaceBetween,
     ) {
-        Text(
-            text = context.getString(R.string.ocui_modern_paused_hint),
-            color = OcTextSecondary,
-            fontSize = 13.sp,
-            modifier = Modifier.padding(bottom = 16.dp),
-        )
+        Spacer(Modifier.height(1.dp))
+        Column(
+            modifier = Modifier.weight(1f),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(64.dp)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(OcAccentSoft)
+                    .border(1.dp, Color(0x66FFB547), RoundedCornerShape(20.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_oc_check),
+                    contentDescription = null,
+                    tint = OcAccent,
+                    modifier = Modifier.size(28.dp),
+                )
+            }
+            Spacer(Modifier.height(16.dp))
+            Text(
+                text = context.getString(R.string.ocui_pause_hint),
+                color = OcTextPrimary,
+                fontFamily = OcFontDisplay,
+                fontSize = 22.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = (-0.33).sp,
+                lineHeight = 26.sp,
+            )
+            if (!state.pauseActionsVisible) {
+                Text(
+                    text = context.getString(R.string.ocui_modern_saving),
+                    color = OcTextSecondary,
+                    fontFamily = OcFontMono,
+                    fontSize = 10.5.sp,
+                    letterSpacing = 0.4.sp,
+                    modifier = Modifier.padding(top = 8.dp).testTag("pause_saving"),
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .padding(top = 14.dp)
+                    .width(168.dp)
+                    .height(3.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(Color(0x24F4F2EC)),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(if (state.pauseActionsVisible) 1f else 0.62f)
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(OcAccent),
+                )
+            }
+            Text(
+                text = context.getString(R.string.ocui_pause_resume_hint),
+                color = OcTextFaint,
+                fontSize = 11.5.sp,
+                modifier = Modifier.padding(top = 10.dp),
+            )
+        }
         if (state.pauseActionsVisible) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("pause_actions"),
-                horizontalArrangement = Arrangement.SpaceEvenly,
+                horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(
+                Row(
                     modifier = Modifier
-                        .size(62.dp)
-                        .clip(CircleShape)
-                        .background(OcBarSurface)
-                        .border(1.dp, OcStroke, CircleShape)
+                        .heightIn(min = 48.dp)
+                        .widthIn(min = 124.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(OcRecordingSoft)
+                        .border(1.dp, Color(0x6BFF5D5D), RoundedCornerShape(12.dp))
                         .clickable(role = Role.Button, onClick = onTrash)
                         .semantics { contentDescription = context.getString(R.string.trash) }
-                        .testTag("pause_trash"),
-                    contentAlignment = Alignment.Center,
+                        .testTag("pause_trash")
+                        .padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(
                         painter = painterResource(R.drawable.baseline_delete_white_48),
                         contentDescription = null,
-                        tint = OcTextPrimary,
-                        modifier = Modifier.size(26.dp),
+                        tint = OcRecording,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(7.dp))
+                    Text(
+                        text = context.getString(R.string.trash),
+                        color = OcRecording,
+                        fontFamily = OcFontDisplay,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
                     )
                 }
-                Box(
+                Spacer(Modifier.width(10.dp))
+                Row(
                     modifier = Modifier
-                        .size(62.dp)
-                        .clip(CircleShape)
-                        .background(OcBarSurface)
-                        .border(1.dp, OcStroke, CircleShape)
+                        .heightIn(min = 48.dp)
+                        .widthIn(min = 124.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(OcSurface)
+                        .border(1.dp, OcLineStrong, RoundedCornerShape(12.dp))
                         .clickable(role = Role.Button, onClick = onShare)
                         .semantics { contentDescription = context.getString(R.string.share) }
-                        .testTag("pause_share"),
-                    contentAlignment = Alignment.Center,
+                        .testTag("pause_share")
+                        .padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(
                         painter = painterResource(R.drawable.share),
                         contentDescription = null,
                         tint = OcTextPrimary,
-                        modifier = Modifier.size(26.dp),
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(7.dp))
+                    Text(
+                        text = context.getString(R.string.share),
+                        color = OcTextPrimary,
+                        fontFamily = OcFontDisplay,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
                     )
                 }
             }
         } else {
-            Text(
-                text = context.getString(R.string.ocui_modern_saving),
-                color = OcTextPrimary,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.testTag("pause_saving"),
-            )
+            Spacer(Modifier.height(1.dp))
         }
     }
 }
@@ -4445,21 +5122,48 @@ private fun ExposureSlidersPanel(
 ) {
     val context = LocalContext.current
     val warning = snapshot.statusColor == OcWarning.toArgb()
+    val program = when {
+        snapshot.autoShutter && snapshot.autoIso -> "PROGRAM"
+        !snapshot.autoShutter && snapshot.autoIso -> "SHUTTER PRIORITY"
+        snapshot.autoShutter && !snapshot.autoIso -> "ISO PRIORITY"
+        else -> "MANUAL"
+    }
     val shutterMilestones = remember(snapshot.shutterOptions) {
         sliderMilestones(snapshot.shutterOptions.map { it.label })
     }
     val isoMilestones = remember(snapshot.isoOptions) {
         sliderMilestones(snapshot.isoOptions.map { it.label })
     }
-    // No panel background: the sliders sit directly over the viewfinder. Each slider shows step
-    // ticks and milestone labels (shutter speeds / ISO levels) so targets are easy to locate.
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 24.dp, vertical = 2.dp)
+            .padding(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 6.dp)
             .testTag("exposure_panel"),
     ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().height(18.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = "EXPOSURE",
+                color = OcTextFaint,
+                fontFamily = OcFontDisplay,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 1.1.sp,
+            )
+            Text(
+                text = program,
+                color = OcCyan,
+                fontFamily = OcFontMono,
+                fontSize = 9.sp,
+                letterSpacing = 0.8.sp,
+            )
+        }
+        Spacer(Modifier.height(2.dp))
         ExposureSliderRow(
+            name = "SHUTTER",
             value = if (snapshot.autoShutter) {
                 context.getString(R.string.ocui_exposure_shutter_auto_value)
             } else {
@@ -4478,8 +5182,8 @@ private fun ExposureSlidersPanel(
             autoTag = "shutter_auto",
             sliderTag = "shutter_slider",
         )
-        Spacer(Modifier.height(2.dp))
         ExposureSliderRow(
+            name = "ISO",
             value = if (snapshot.autoIso) {
                 context.getString(R.string.ocui_exposure_iso_auto_value)
             } else {
@@ -4499,22 +5203,34 @@ private fun ExposureSlidersPanel(
             sliderTag = "iso_slider",
         )
         if (warning && snapshot.panelStatus.isNotEmpty()) {
-            Text(
-                text = snapshot.panelStatus,
-                color = Color(snapshot.statusColor),
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Medium,
-                lineHeight = 13.sp,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 1.dp, bottom = 3.dp),
-            )
+            Row(
+                modifier = Modifier.padding(top = 2.dp, bottom = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_oc_info),
+                    contentDescription = null,
+                    tint = Color(snapshot.statusColor),
+                    modifier = Modifier.size(12.dp),
+                )
+                Spacer(Modifier.width(5.dp))
+                Text(
+                    text = snapshot.panelStatus,
+                    color = Color(snapshot.statusColor),
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    lineHeight = 14.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }
 
 @Composable
 private fun ExposureSliderRow(
+    name: String,
     value: String,
     auto: Boolean,
     index: Int,
@@ -4528,21 +5244,57 @@ private fun ExposureSliderRow(
     sliderTag: String,
 ) {
     val context = LocalContext.current
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 1.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = value,
-            color = if (auto) OcTextSecondary else OcTextPrimary,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.width(72.dp),
-        )
-        Spacer(Modifier.width(4.dp))
-        Column(modifier = Modifier.weight(1f)) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth().heightIn(min = 30.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = name,
+                color = OcTextSecondary,
+                fontFamily = OcFontDisplay,
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 0.6.sp,
+                maxLines = 1,
+                modifier = Modifier.width(50.dp),
+            )
+            Text(
+                text = value,
+                color = if (auto) OcTextPrimary else OcAccent,
+                fontFamily = OcFontDisplay,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(Modifier.width(8.dp))
+            Box(
+                modifier = Modifier
+                    .height(44.dp)
+                    .widthIn(min = 56.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(if (auto) OcCyan else OcSurface)
+                    .border(1.dp, if (auto) Color.Transparent else OcLineStrong, RoundedCornerShape(8.dp))
+                    .clickable(role = Role.Button, onClick = onToggleAuto)
+                    .semantics { contentDescription = autoDescription }
+                    .testTag(autoTag)
+                    .padding(horizontal = 10.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = context.getString(R.string.ocui_exposure_auto_toggle),
+                    color = if (auto) OcOnCyan else OcTextSecondary,
+                    fontFamily = OcFontDisplay,
+                    fontSize = 9.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.0.sp,
+                    maxLines = 1,
+                )
+            }
+        }
+        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp)) {
             SteppedSlider(
                 index = index,
                 count = count,
@@ -4550,34 +5302,12 @@ private fun ExposureSliderRow(
                 contentDescription = sliderDescription,
                 onIndexSelected = onIndexSelected,
                 testTag = sliderTag,
-                heightDp = 30,
+                heightDp = 26,
                 modifier = Modifier.fillMaxWidth(),
             )
             SliderStepLabels(
                 milestones = milestones,
                 modifier = Modifier.fillMaxWidth().padding(top = 1.dp),
-            )
-        }
-        Spacer(Modifier.width(4.dp))
-        Box(
-            modifier = Modifier
-                .height(26.dp)
-                .widthIn(min = 44.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .background(if (auto) OcAccent else OcRaised)
-                .clickable(role = Role.Button, onClick = onToggleAuto)
-                .semantics { contentDescription = autoDescription }
-                .testTag(autoTag)
-                .padding(horizontal = 6.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = context.getString(R.string.ocui_exposure_auto_toggle),
-                color = if (auto) OcOnAccent else OcTextSecondary,
-                fontSize = 9.sp,
-                fontWeight = if (auto) FontWeight.Bold else FontWeight.Normal,
-                letterSpacing = 0.4.sp,
-                maxLines = 1,
             )
         }
     }
@@ -4631,11 +5361,11 @@ private fun SheetPanel(
     content: @Composable () -> Unit,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
-    // Modal tap-outside layer with no visible scrim or dimming: the viewfinder stays undimmed.
     Box(modifier = Modifier.fillMaxSize()) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .background(OcScrim)
                 .clickable(
                     interactionSource = interactionSource,
                     indication = null,
@@ -4645,9 +5375,17 @@ private fun SheetPanel(
         Surface(
             modifier = modifier
                 .align(Alignment.BottomCenter)
-                .fillMaxWidth(),
-            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+                .fillMaxWidth()
+                .pointerInput(Unit) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            awaitPointerEvent()
+                        }
+                    }
+                },
+            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
             color = color,
+            border = BorderStroke(1.dp, OcLineStrong),
             content = content,
         )
     }
@@ -4665,7 +5403,7 @@ private fun PhotoModeHelpSheet(
                 .fillMaxWidth()
                 .navigationBarsPadding()
                 .verticalScroll(rememberScrollState())
-                .padding(start = 20.dp, end = 20.dp, bottom = 24.dp)
+                .padding(start = 18.dp, end = 10.dp, bottom = 24.dp)
                 .testTag("photo_mode_help_sheet"),
         ) {
             SheetHandle()
@@ -4674,37 +5412,67 @@ private fun PhotoModeHelpSheet(
                 onDone = onDismiss,
                 doneTag = "photo_mode_help_done",
             )
+            val activeMode = photoModes.firstOrNull { it.selected }?.label.orEmpty()
             Text(
-                text = context.getString(R.string.ocui_photo_mode_help_subtitle),
+                text = if (activeMode.isNotEmpty()) {
+                    context.getString(R.string.ocui_photo_mode_help_subtitle_format, photoModes.size, activeMode)
+                } else {
+                    context.getString(R.string.ocui_photo_mode_help_subtitle)
+                },
                 color = OcTextSecondary,
-                fontSize = 13.sp,
+                fontSize = 12.5.sp,
                 lineHeight = 18.sp,
-                modifier = Modifier.padding(top = 4.dp, bottom = 6.dp),
+                modifier = Modifier.padding(top = 4.dp, bottom = 6.dp, end = 8.dp),
             )
-            for (option in photoModes) {
+            for ((index, option) in photoModes.withIndex()) {
                 val shortKey = option.prefValue.removePrefix("preference_photo_mode_")
-                Column(
+                if (index > 0) {
+                    Box(Modifier.fillMaxWidth().padding(end = 8.dp).height(1.dp).background(OcLine))
+                }
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 8.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(OcRaised)
                         .testTag("photo_mode_help_row_$shortKey")
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                        .padding(start = 4.dp, end = 8.dp, top = 13.dp, bottom = 13.dp),
+                    verticalAlignment = Alignment.Top,
                 ) {
-                    Text(
-                        text = option.label,
-                        color = if (option.selected) OcAccent else OcTextPrimary,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    Text(
-                        text = option.description,
-                        color = OcTextSecondary,
-                        fontSize = 12.sp,
-                        lineHeight = 16.sp,
-                        modifier = Modifier.padding(top = 2.dp),
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(26.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (option.selected) OcAccentSoft else OcCardDeep)
+                            .border(
+                                1.dp,
+                                if (option.selected) Color(0x8CFFB547) else OcLine,
+                                RoundedCornerShape(8.dp),
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = (index + 1).toString().padStart(2, '0'),
+                            color = if (option.selected) OcAccent else OcTextFaint,
+                            fontFamily = OcFontMono,
+                            fontSize = 9.5.sp,
+                        )
+                    }
+                    Spacer(Modifier.width(11.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = option.label,
+                            color = if (option.selected) OcAccent else OcTextPrimary,
+                            fontFamily = OcFontDisplay,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            lineHeight = 19.sp,
+                        )
+                        Text(
+                            text = option.description,
+                            color = OcTextSecondary,
+                            fontSize = 12.5.sp,
+                            lineHeight = 19.sp,
+                            modifier = Modifier.padding(top = 4.dp),
+                        )
+                    }
                 }
             }
         }
@@ -4718,28 +5486,36 @@ private fun SheetHeader(
     doneTag: String = "sheet_done",
 ) {
     val context = LocalContext.current
-    Box(modifier = Modifier.fillMaxWidth()) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Text(
             text = title,
             color = OcTextPrimary,
-            fontSize = 20.sp,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.align(Alignment.CenterStart),
+            fontFamily = OcFontDisplay,
+            fontSize = 21.sp,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = (-0.42).sp,
+            lineHeight = 24.sp,
+            modifier = Modifier.weight(1f),
         )
         Box(
             modifier = Modifier
-                .align(Alignment.CenterEnd)
+                .size(44.dp)
                 .clip(RoundedCornerShape(12.dp))
                 .clickable(role = Role.Button, onClick = onDone)
                 .semantics { contentDescription = context.getString(R.string.ocui_modern_done) }
-                .testTag(doneTag)
-                .padding(horizontal = 10.dp, vertical = 8.dp),
+                .testTag(doneTag),
+            contentAlignment = Alignment.Center,
         ) {
-            Text(
-                text = context.getString(R.string.ocui_modern_done),
-                color = OcAccent,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Bold,
+            Icon(
+                painter = painterResource(R.drawable.ic_oc_close),
+                contentDescription = null,
+                tint = OcTextSecondary,
+                modifier = Modifier.size(22.dp),
             )
         }
     }
@@ -4752,7 +5528,7 @@ private fun SheetHandle() {
             .padding(top = 10.dp, bottom = 12.dp)
             .size(width = 38.dp, height = 4.dp)
             .clip(RoundedCornerShape(2.dp))
-            .background(Color.White.copy(alpha = 0.34f)),
+            .background(Color(0x3DF4F2EC)),
     )
 }
 
@@ -4779,10 +5555,10 @@ private fun SteppedSlider(
             lastIndex = index
         }
     }
+    val accentColor = if (dimmed) OcCyan else OcAccent
     Canvas(
         modifier = modifier
             .height(heightDp.dp)
-            .alpha(if (dimmed) 0.58f else 1f)
             .pointerInput(count) {
                 fun selectAt(x: Float) {
                     val pad = 12.dp.toPx()
@@ -4812,9 +5588,9 @@ private fun SteppedSlider(
             .semantics { this.contentDescription = contentDescription }
             .testTag(testTag),
     ) {
-        val trackHeight = 6.dp.toPx()
-        val thumbRadius = 9.dp.toPx()
-        val pad = 12.dp.toPx()
+        val trackHeight = 4.dp.toPx()
+        val thumbRadius = 10.dp.toPx()
+        val pad = 11.dp.toPx()
         val usable = (size.width - 2 * pad).coerceAtLeast(1f)
         val fraction = (thumb / (count - 1)).coerceIn(0f, 1f)
         val thumbX = pad + fraction * usable
@@ -4826,7 +5602,7 @@ private fun SteppedSlider(
             cornerRadius = CornerRadius(trackHeight / 2f),
         )
         drawRoundRect(
-            color = OcAccent,
+            color = accentColor,
             topLeft = Offset(pad, cy - trackHeight / 2f),
             size = Size((thumbX - pad).coerceAtLeast(0f), trackHeight),
             cornerRadius = CornerRadius(trackHeight / 2f),
@@ -4834,7 +5610,7 @@ private fun SteppedSlider(
         // One tick per selectable step under the track; quarter positions are taller so they line
         // up with the shutter/ISO milestone labels below the slider.
         val lastIndex = (count - 1).coerceAtLeast(1)
-        val tickWidth = 1.2.dp.toPx()
+        val tickWidth = 1.dp.toPx()
         val minorTop = cy + trackHeight / 2f + 2.5.dp.toPx()
         val minorBottom = minorTop + 3.dp.toPx()
         val majorBottom = minorBottom + 2.dp.toPx()
@@ -4843,16 +5619,22 @@ private fun SteppedSlider(
             val major = i == 0 || i == lastIndex || i == lastIndex / 4 ||
                 i == lastIndex / 2 || i == (lastIndex * 3) / 4
             drawLine(
-                color = if (major) Color.White.copy(alpha = 0.9f) else Color.White.copy(alpha = 0.45f),
+                color = Color(0xFFF4F2EC).copy(alpha = if (major) 0.36f else 0.18f),
                 start = Offset(x, minorTop),
                 end = Offset(x, if (major) majorBottom else minorBottom),
                 strokeWidth = tickWidth,
             )
         }
         drawCircle(
-            color = OcAccent,
+            color = OcBg,
             radius = thumbRadius,
             center = Offset(thumbX, cy),
+        )
+        drawCircle(
+            color = accentColor,
+            radius = thumbRadius,
+            center = Offset(thumbX, cy),
+            style = Stroke(width = 2.dp.toPx()),
         )
     }
 }
@@ -4886,7 +5668,7 @@ private fun LensSheet(
                 .fillMaxWidth()
                 .navigationBarsPadding()
                 .verticalScroll(rememberScrollState())
-                .padding(start = 20.dp, end = 20.dp, bottom = 24.dp)
+                .padding(start = 18.dp, end = 12.dp, bottom = 24.dp)
                 .testTag("lens_sheet"),
         ) {
             SheetHandle()
@@ -4897,10 +5679,10 @@ private fun LensSheet(
             Text(
                 text = context.getString(R.string.ocui_lens_sheet_subtitle),
                 color = OcTextSecondary,
-                fontSize = 13.sp,
-                modifier = Modifier.padding(top = 4.dp),
+                fontSize = 12.5.sp,
+                lineHeight = 18.sp,
+                modifier = Modifier.padding(top = 4.dp, bottom = 14.dp, end = 6.dp),
             )
-            Spacer(Modifier.height(14.dp))
 
             for ((index, lens) in lenses.withIndex()) {
                 val included = lens.physicalId in includedIds
@@ -4914,69 +5696,128 @@ private fun LensSheet(
                     if (included) R.string.ocui_modern_lens_included_cd else R.string.ocui_modern_lens_hidden_cd,
                     lens.label,
                 )
+                val shape = RoundedCornerShape(12.dp)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(if (included) OcRaised else Color(0x64262D38))
+                        .padding(end = 6.dp)
+                        .heightIn(min = 64.dp)
+                        .clip(shape)
+                        .background(if (included) OcAccentSoft else OcCardDeep)
+                        .border(1.dp, if (included) Color(0x80FFB547) else OcLine, shape)
                         .clickable(role = Role.Checkbox) { onToggle(lens.physicalId, !included) }
                         .semantics { contentDescription = "$description. $stateCd" }
                         .testTag("lens_row_${lens.physicalId}")
-                        .padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+                        .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        text = lens.label,
-                        color = if (included) OcAccent else OcTextPrimary,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        modifier = Modifier.width(52.dp),
-                    )
-                    Text(
-                        text = description,
-                        color = OcTextSecondary,
-                        fontSize = 13.sp,
-                        lineHeight = 17.sp,
+                    Box(
                         modifier = Modifier
-                            .weight(1f)
-                            .padding(horizontal = 8.dp),
-                    )
-                    Checkbox(
-                        checked = included,
-                        onCheckedChange = null,
-                        colors = CheckboxDefaults.colors(
-                            checkedColor = OcAccent,
-                            checkmarkColor = OcOnAccent,
-                            uncheckedColor = OcTextSecondary,
-                        ),
-                    )
+                            .size(46.dp)
+                            .clip(CircleShape)
+                            .background(OcSurface)
+                            .border(1.dp, if (included) OcAccent else OcLine, CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = lens.label,
+                            color = if (included) OcAccent else OcTextPrimary,
+                            fontFamily = OcFontDisplay,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                        )
+                    }
+                    Spacer(Modifier.width(11.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = role,
+                            color = OcTextPrimary,
+                            fontFamily = OcFontDisplay,
+                            fontSize = 14.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            lineHeight = 18.sp,
+                        )
+                        Text(
+                            text = "${lens.horizontalFovDegrees.roundToInt()}° field of view",
+                            color = OcTextSecondary,
+                            fontSize = 12.sp,
+                            lineHeight = 16.sp,
+                            modifier = Modifier.padding(top = 3.dp),
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(24.dp)
+                            .clip(RoundedCornerShape(7.dp))
+                            .background(if (included) OcAccent else Color.Transparent)
+                            .border(1.5.dp, if (included) OcAccent else OcLineStrong, RoundedCornerShape(7.dp)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (included) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_oc_check),
+                                contentDescription = null,
+                                tint = OcOnAccent,
+                                modifier = Modifier.size(15.dp),
+                            )
+                        }
+                    }
                 }
-                if (index < lenses.lastIndex) Spacer(Modifier.height(6.dp))
+                if (index < lenses.lastIndex) Spacer(Modifier.height(8.dp))
             }
 
-            Spacer(Modifier.height(10.dp))
-            Box(
+            Spacer(Modifier.height(14.dp))
+            Row(
                 modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(end = 6.dp)
+                    .heightIn(min = 46.dp)
                     .clip(RoundedCornerShape(12.dp))
+                    .background(OcCardDeep)
+                    .border(1.dp, OcLineStrong, RoundedCornerShape(12.dp))
                     .clickable(role = Role.Button, onClick = onReset)
                     .testTag("lens_reset")
-                    .padding(horizontal = 2.dp, vertical = 8.dp),
+                    .padding(horizontal = 14.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_oc_arrow_back),
+                    contentDescription = null,
+                    tint = OcTextPrimary,
+                    modifier = Modifier.size(17.dp),
+                )
+                Spacer(Modifier.width(7.dp))
                 Text(
                     text = context.getString(R.string.ocui_modern_reset),
-                    color = OcAccent,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold,
+                    color = OcTextPrimary,
+                    fontFamily = OcFontDisplay,
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.SemiBold,
                 )
             }
-            Text(
-                text = context.getString(R.string.ocui_lens_sheet_note),
-                color = OcTextSecondary,
-                fontSize = 12.sp,
-                lineHeight = 16.sp,
-                modifier = Modifier.padding(top = 2.dp),
-            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 12.dp, end = 6.dp),
+                verticalAlignment = Alignment.Top,
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_oc_info),
+                    contentDescription = null,
+                    tint = OcAccent,
+                    modifier = Modifier.padding(top = 2.dp).size(15.dp),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = context.getString(R.string.ocui_lens_sheet_note),
+                    color = OcTextSecondary,
+                    fontSize = 12.sp,
+                    lineHeight = 18.sp,
+                )
+            }
         }
     }
 }

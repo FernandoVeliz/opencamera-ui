@@ -120,7 +120,7 @@ class ShutterPriorityControlView @JvmOverloads constructor(
     private val colorTextSecondary = Color.rgb(184, 194, 208)
     private val colorAccent = Color.rgb(77, 222, 196)
     private val colorOnAccent = Color.rgb(4, 36, 31)
-    private val colorWarning = Color.rgb(255, 201, 87)
+    private val colorWarning = Color.rgb(255, 181, 71)
     private val colorStroke = Color.argb(46, 255, 255, 255)
     private val colorTrack = Color.rgb(58, 66, 80)
 
