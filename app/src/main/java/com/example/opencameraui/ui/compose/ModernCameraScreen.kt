@@ -19,6 +19,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.drag
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -140,6 +141,7 @@ fun ModernCameraScreen(bridge: CameraScreenBridge) {
         var settingsPage by remember { mutableStateOf<ComposeSettingsPage?>(null) }
         var settingsTarget by remember { mutableStateOf<String?>(null) }
         var showPhotoModeHelp by remember { mutableStateOf(false) }
+        var quickPicker by remember { mutableStateOf<StepperPickerRequest?>(null) }
         var galleryImage by remember { mutableStateOf<ImageBitmap?>(null) }
         var lastGalleryRef by remember { mutableStateOf<Bitmap?>(null) }
 
@@ -244,9 +246,11 @@ fun ModernCameraScreen(bridge: CameraScreenBridge) {
                     GuiSettingsScreen(
                         choices = current.guiChoices,
                         toggles = current.guiToggles,
+                        quickControlToggles = current.quickControlToggles,
                         targetKey = settingsTarget,
                         onChoice = { key, value -> bridge.setSettingsChoice(key, value) },
                         onToggle = { key, checked -> bridge.setSettingsToggle(key, checked) },
+                        onQuickControlToggle = { key, checked -> bridge.setQuickControlToggle(key, checked) },
                         onBack = { settingsTarget = null; settingsPage = null },
                     )
                 } else if (page == ComposeSettingsPage.PREVIEW) {
@@ -320,6 +324,7 @@ fun ModernCameraScreen(bridge: CameraScreenBridge) {
             // While a sheet is open (or the preview is paused after a capture) only the sheet /
             // pause actions are drawn over the undimmed viewfinder.
             if (sheet == CameraSheet.NONE && !current.isPreviewPaused) {
+                val quickStripShown = current.quickControls.isNotEmpty() && current.quickControlsVisible
                 // Top bar ----------------------------------------------------------------
                 ModernTopBar(
                     state = current,
@@ -357,12 +362,64 @@ fun ModernCameraScreen(bridge: CameraScreenBridge) {
                     modifier = Modifier.align(Alignment.TopCenter),
                 )
 
+                // Configurable quick-controls strip directly below the top bar. Collapsing it
+                // leaves a compact pill on the right so it can be expanded again in one tap.
+                if (current.quickControls.isNotEmpty()) {
+                    if (current.quickControlsVisible) {
+                        QuickControlsStrip(
+                            controls = current.quickControls,
+                            onControlClick = { id ->
+                                if (id == QUICK_CONTROL_TIMER) {
+                                    if (current.timerEntries.isNotEmpty()) {
+                                        quickPicker = StepperPickerRequest(
+                                            tag = "quick_timer",
+                                            title = context.getString(R.string.preference_timer),
+                                            entries = current.timerEntries,
+                                            selectedIndex = current.timerIndex
+                                                .coerceIn(0, current.timerEntries.lastIndex),
+                                            onSelectIndex = { index -> bridge.selectTimer(index) },
+                                        )
+                                    }
+                                } else {
+                                    closePopupThen { bridge.toggleQuickControl(id) }
+                                }
+                            },
+                            onControlLongClick = { id ->
+                                if (id == QUICK_CONTROL_GRID && current.gridEntries.isNotEmpty()) {
+                                    if (current.popupOpen) bridge.closePopup()
+                                    quickPicker = StepperPickerRequest(
+                                        tag = "quick_grid",
+                                        title = context.getString(R.string.preference_grid),
+                                        entries = current.gridEntries,
+                                        selectedIndex = current.gridIndex
+                                            .coerceIn(0, current.gridEntries.lastIndex),
+                                        onSelectIndex = { index -> bridge.selectGrid(index) },
+                                    )
+                                }
+                            },
+                            onCollapse = { bridge.setQuickControlsVisible(false) },
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .padding(top = 62.dp),
+                        )
+                    } else {
+                        QuickControlsExpandButton(
+                            onExpand = { bridge.setQuickControlsVisible(true) },
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(top = 64.dp, end = 10.dp),
+                        )
+                    }
+                }
+
                 // Optional HUD honouring the legacy show-time / free-memory / battery /
                 // multi-camera-ID preferences.
                 CameraHud(
                     state = current,
                     bridge = bridge,
-                    modifier = Modifier.align(Alignment.TopStart).padding(start = 12.dp, top = 66.dp),
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(start = 12.dp, top = if (quickStripShown) 106.dp else 66.dp),
                 )
 
                 // Bottom stack -----------------------------------------------------------
@@ -501,6 +558,9 @@ fun ModernCameraScreen(bridge: CameraScreenBridge) {
                     modifier = Modifier.align(Alignment.Center),
                 )
             }
+            }
+            quickPicker?.let { request ->
+                StepperValuePickerDialog(request = request, onDismiss = { quickPicker = null })
             }
         }
     }
@@ -696,6 +756,19 @@ private fun buildSettingsSearchEntries(
                 id = "gui_${toggle.key}",
                 title = toggle.title,
                 breadcrumb = breadcrumb(settingsRoot, guiTitle, guiTogglesTitle),
+                keywords = toggle.summary,
+                page = ComposeSettingsPage.GUI,
+                target = toggle.key,
+            ),
+        )
+    }
+    val guiQuickControlsTitle = context.getString(R.string.ocui_settings_gui_quick_controls)
+    for (toggle in state.quickControlToggles) {
+        entries.add(
+            SettingsSearchEntry(
+                id = "gui_${toggle.key}",
+                title = toggle.title,
+                breadcrumb = breadcrumb(settingsRoot, guiTitle, guiQuickControlsTitle),
                 keywords = toggle.summary,
                 page = ComposeSettingsPage.GUI,
                 target = toggle.key,
@@ -1899,9 +1972,11 @@ private fun ProcessingSettingsScreen(
 private fun GuiSettingsScreen(
     choices: List<SettingsChoice>,
     toggles: List<SettingsToggle>,
+    quickControlToggles: List<SettingsToggle>,
     targetKey: String?,
     onChoice: (String, String) -> Unit,
     onToggle: (String, Boolean) -> Unit,
+    onQuickControlToggle: (String, Boolean) -> Unit,
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -2003,6 +2078,33 @@ private fun GuiSettingsScreen(
                         onToggle = onToggle,
                         highlighted = highlighted,
                     )
+                }
+            }
+            if (quickControlToggles.isNotEmpty()) {
+                SettingsSectionHeader(context.getString(R.string.ocui_settings_gui_quick_controls))
+                Text(
+                    text = context.getString(R.string.ocui_quick_controls_summary),
+                    color = OcTextSecondary,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    modifier = Modifier.padding(bottom = 2.dp),
+                )
+                for (toggle in quickControlToggles) {
+                    val highlighted = targetKey == toggle.key
+                    Box(
+                        modifier = if (highlighted) {
+                            Modifier.bringIntoViewRequester(targetRequester)
+                        } else {
+                            Modifier
+                        },
+                    ) {
+                        SettingsToggleRow(
+                            toggle = toggle,
+                            tagPrefix = "gui",
+                            onToggle = onQuickControlToggle,
+                            highlighted = highlighted,
+                        )
+                    }
                 }
             }
         }
@@ -2992,6 +3094,169 @@ private fun CameraHud(
             maxLines = 1,
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
         )
+    }
+}
+
+/**
+ * Compact horizontally scrollable row of one-tap camera aids shown below the top bar.
+ * Toggle chips highlight with OcAccent when active; Grid long-press and Timer tap open the
+ * existing value-list picker; the trailing button collapses the strip.
+ */
+@Composable
+private fun QuickControlsStrip(
+    controls: List<QuickControl>,
+    onControlClick: (String) -> Unit,
+    onControlLongClick: (String) -> Unit,
+    onCollapse: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 10.dp)
+            .testTag("quick_controls_strip"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            for (control in controls) {
+                QuickControlChip(
+                    control = control,
+                    onClick = { onControlClick(control.id) },
+                    onLongClick = if (control.id == QUICK_CONTROL_GRID) {
+                        { onControlLongClick(control.id) }
+                    } else {
+                        null
+                    },
+                )
+            }
+        }
+        Spacer(Modifier.width(6.dp))
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .clip(CircleShape)
+                .background(OcBarSurface)
+                .border(1.dp, OcStroke, CircleShape)
+                .clickable(role = Role.Button, onClick = onCollapse)
+                .semantics { contentDescription = context.getString(R.string.ocui_quick_controls_hide_strip) }
+                .testTag("quick_controls_collapse"),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = "▲",
+                color = OcTextPrimary,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+            )
+        }
+    }
+}
+
+@Composable
+private fun QuickControlsExpandButton(
+    onExpand: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    Surface(
+        modifier = modifier
+            .height(34.dp)
+            .clip(CircleShape)
+            .clickable(role = Role.Button, onClick = onExpand)
+            .semantics { contentDescription = context.getString(R.string.ocui_quick_controls_show_strip) }
+            .testTag("quick_controls_expand"),
+        shape = CircleShape,
+        color = OcBarSurface,
+        border = BorderStroke(1.dp, OcStroke),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = context.getString(R.string.ocui_quick_controls_expand),
+                color = OcTextPrimary,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+            )
+            Spacer(Modifier.width(4.dp))
+            Text(
+                text = "▼",
+                color = OcAccent,
+                fontSize = 9.sp,
+                fontWeight = FontWeight.Bold,
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun QuickControlChip(
+    control: QuickControl,
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)?,
+) {
+    val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
+    val active = control.active
+    val text = if (control.valueLabel != null) {
+        "${control.title} · ${control.valueLabel}"
+    } else {
+        control.title
+    }
+    val description = if (control.valueLabel != null) {
+        context.getString(R.string.ocui_quick_control_value_cd, text)
+    } else {
+        val stateLabel = context.getString(
+            if (active) R.string.ocui_quick_control_on else R.string.ocui_quick_control_off,
+        )
+        context.getString(R.string.ocui_quick_control_state_cd, control.title, stateLabel)
+    }
+    Surface(
+        modifier = Modifier
+            .height(36.dp)
+            .clip(CircleShape)
+            .combinedClickable(
+                role = Role.Button,
+                onClick = onClick,
+                onLongClick = onLongClick?.let { action ->
+                    {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        action()
+                    }
+                },
+            )
+            .semantics {
+                contentDescription = description
+                selected = active
+            }
+            .testTag("quick_control_${control.id}"),
+        shape = CircleShape,
+        color = if (active) OcAccent else OcBarSurface,
+        border = if (active) null else BorderStroke(1.dp, OcStroke),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxHeight()
+                .padding(horizontal = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = text,
+                color = if (active) OcOnAccent else OcTextPrimary,
+                fontSize = 12.sp,
+                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                maxLines = 1,
+            )
+        }
     }
 }
 
