@@ -74,6 +74,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -508,18 +509,193 @@ fun ModernCameraScreen(bridge: CameraScreenBridge) {
                         }
                     }
                     if (compactLandscape) {
-                        Row(modifier = Modifier.fillMaxSize()) {
-                            finderContent(Modifier.weight(1f).fillMaxHeight())
-                            deckContent(
-                                Modifier
-                                    .width(300.dp)
-                                    .fillMaxHeight()
-                                    .background(OcBg)
-                                    .verticalScroll(rememberScrollState())
-                                    .navigationBarsPadding()
-                                    .padding(bottom = 10.dp),
-                                false,
+                        // Landscape preview: the live viewfinder fills the whole screen behind a
+                        // movable translucent side console (rail) and the main overlay. The rail
+                        // holds the mode switch, quick options and a two-column quick-controls
+                        // grid; the capture cluster anchors beside the rail at the bottom.
+                        val landscapeMain: @Composable (Modifier) -> Unit = { mainModifier ->
+                            val adjustContent: @Composable () -> Unit = {
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    if (!current.isVideo) {
+                                        PhotoDeckRow(
+                                            state = current,
+                                            onSelectLens = { id -> closePopupThen { bridge.selectLens(id) } },
+                                            onEditLenses = {
+                                                if (current.popupOpen) bridge.closePopup()
+                                                sheet = CameraSheet.LENSES
+                                            },
+                                        )
+                                        val exposure = current.exposure
+                                        if (exposure != null) {
+                                            ExposureSlidersPanel(
+                                                snapshot = exposure,
+                                                onToggleShutterAuto = { bridge.toggleShutterAuto() },
+                                                onToggleIsoAuto = { bridge.toggleIsoAuto() },
+                                                onSelectShutter = { ns -> bridge.selectShutter(ns) },
+                                                onSelectIso = { iso -> bridge.selectIso(iso) },
+                                            )
+                                        }
+                                    } else {
+                                        VideoSummary(
+                                            state = current,
+                                            onOpenMore = {
+                                                if (current.popupOpen) bridge.closePopup()
+                                                showPhotoModeHelp = false
+                                                settingsTarget = null
+                                                sheet = CameraSheet.MORE
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+                            val captureContent: @Composable () -> Unit = {
+                                LandscapeCaptureRow(
+                                    state = current,
+                                    galleryImage = galleryImage,
+                                    onGallery = { closePopupThen { bridge.openGallery() } },
+                                    onShutter = { closePopupThen { bridge.takePhoto() } },
+                                    onSwitchCamera = { closePopupThen { bridge.switchCamera() } },
+                                    onGalleryPositioned = { x, y, size ->
+                                        bridge.updateThumbnailAnimationTarget(x, y, size)
+                                    },
+                                )
+                            }
+                            Box(modifier = mainModifier.testTag("landscape_main")) {
+                                Column(
+                                    modifier = Modifier
+                                        .align(Alignment.TopStart)
+                                        .fillMaxWidth()
+                                        .padding(start = 8.dp, end = 8.dp, top = 8.dp),
+                                    horizontalAlignment = Alignment.Start,
+                                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                                ) {
+                                    CameraHud(
+                                        state = current,
+                                        bridge = bridge,
+                                        modifier = Modifier,
+                                    )
+                                    FinderReadout(
+                                        state = current,
+                                        modifier = Modifier,
+                                    )
+                                }
+                                if (current.isVideoRecording) {
+                                    RecordingChip(
+                                        modifier = Modifier
+                                            .align(Alignment.TopCenter)
+                                            .padding(top = 64.dp),
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomCenter)
+                                        .fillMaxWidth()
+                                        .background(
+                                            Brush.verticalGradient(
+                                                0f to Color(0x00050609),
+                                                0.16f to Color(0x52050609),
+                                                0.44f to Color(0xB3050609),
+                                                1f to Color(0xE6050609),
+                                            ),
+                                        )
+                                        .navigationBarsPadding()
+                                        .padding(start = 12.dp, end = 12.dp, top = 14.dp, bottom = 6.dp)
+                                        .testTag("landscape_bottom"),
+                                ) {
+                                    if (current.cameraControlsHidden) {
+                                        Box(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            captureContent()
+                                        }
+                                    } else {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.Bottom,
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                        ) {
+                                            if (current.landscapeRailLeft) {
+                                                captureContent()
+                                                Box(modifier = Modifier.weight(1f)) {
+                                                    adjustContent()
+                                                }
+                                            } else {
+                                                Box(modifier = Modifier.weight(1f)) {
+                                                    adjustContent()
+                                                }
+                                                captureContent()
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        val landscapeRail: @Composable (Modifier) -> Unit = { railModifier ->
+                            LandscapeRail(
+                                state = current,
+                                onFlash = { closePopupThen { bridge.cycleFlash() } },
+                                onFormatCycle = { closePopupThen { bridge.cycleFormat() } },
+                                onFormatLongPress = {
+                                    if (current.popupOpen) bridge.closePopup()
+                                    sheet = CameraSheet.FORMAT
+                                },
+                                onPhotoMode = {
+                                    if (current.isVideo && !current.isVideoRecording && !current.isBusy) {
+                                        closePopupThen { bridge.toggleVideoMode() }
+                                    }
+                                },
+                                onVideoMode = {
+                                    if (!current.isVideo && !current.isBusy) {
+                                        closePopupThen { bridge.toggleVideoMode() }
+                                    }
+                                },
+                                onToggleControls = {
+                                    closePopupThen { bridge.setCameraControlsHidden(!current.cameraControlsHidden) }
+                                },
+                                onMore = {
+                                    if (current.popupOpen) bridge.closePopup()
+                                    showPhotoModeHelp = false
+                                    settingsTarget = null
+                                    sheet = CameraSheet.MORE
+                                },
+                                onSettings = {
+                                    sheet = CameraSheet.NONE
+                                    if (current.popupOpen) bridge.closePopup()
+                                    settingsTarget = null
+                                    settingsPage = null
+                                    showSettingsHub = true
+                                },
+                                onToggleRailSide = {
+                                    closePopupThen { bridge.setLandscapeRailLeft(!current.landscapeRailLeft) }
+                                },
+                                onQuickExpand = { bridge.setQuickControlsCollapsed(false) },
+                                onQuickCollapse = { bridge.setQuickControlsCollapsed(true) },
+                                onQuickControlClick = { id ->
+                                    if (id == QUICK_CONTROL_TIMER) {
+                                        openQuickPickerFor(id)
+                                    } else {
+                                        closePopupThen { bridge.toggleQuickControl(id) }
+                                    }
+                                },
+                                onQuickControlLongClick = { id -> openQuickPickerFor(id) },
+                                modifier = railModifier,
                             )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .testTag("landscape_camera"),
+                        ) {
+                            Row(modifier = Modifier.fillMaxSize()) {
+                                if (current.landscapeRailLeft) {
+                                    landscapeRail(Modifier.fillMaxHeight())
+                                    landscapeMain(Modifier.weight(1f).fillMaxHeight())
+                                } else {
+                                    landscapeMain(Modifier.weight(1f).fillMaxHeight())
+                                    landscapeRail(Modifier.fillMaxHeight())
+                                }
+                            }
                         }
                     } else {
                         // The compact translucent control deck sits over the full-height live
@@ -3233,6 +3409,547 @@ private fun MiscSettingsScreen(
     }
 }
 
+// ----- Landscape preview ------------------------------------------------------------------------
+
+private data class LandscapeOption(
+    val label: String,
+    val value: String,
+    val iconRes: Int,
+    val active: Boolean,
+    val contentDescription: String,
+    val testTag: String,
+    val onClick: () -> Unit,
+)
+
+@Composable
+private fun LandscapeRail(
+    state: CameraScreenState,
+    onFlash: () -> Unit,
+    onFormatCycle: () -> Unit,
+    onFormatLongPress: () -> Unit,
+    onPhotoMode: () -> Unit,
+    onVideoMode: () -> Unit,
+    onToggleControls: () -> Unit,
+    onMore: () -> Unit,
+    onSettings: () -> Unit,
+    onToggleRailSide: () -> Unit,
+    onQuickExpand: () -> Unit,
+    onQuickCollapse: () -> Unit,
+    onQuickControlClick: (String) -> Unit,
+    onQuickControlLongClick: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val hidden = state.cameraControlsHidden
+    val railLeft = state.landscapeRailLeft
+    val railWidth = if (hidden) 132.dp else 224.dp
+    val background = if (railLeft) {
+        Brush.horizontalGradient(
+            0f to Color(0xEB050609),
+            0.7f to Color(0xCC050609),
+            1f to Color(0xA3050609),
+        )
+    } else {
+        Brush.horizontalGradient(
+            0f to Color(0xA3050609),
+            0.3f to Color(0xCC050609),
+            1f to Color(0xEB050609),
+        )
+    }
+    val moreValue = if (state.isVideo) {
+        (state.videoResolutionEntries.getOrNull(state.videoResolutionIndex) ?: "")
+            .substringBefore(' ')
+    } else {
+        state.photoModes.firstOrNull { it.selected }?.shortLabel
+            ?: state.photoModes.firstOrNull()?.shortLabel
+            ?: ""
+    }
+    val options = ArrayList<LandscapeOption>(6)
+    if (state.supportsFlash) {
+        options.add(
+            LandscapeOption(
+                label = context.getString(R.string.ocui_modern_flash_label),
+                value = state.flashLabel,
+                iconRes = state.flashIconRes,
+                active = false,
+                contentDescription = context.getString(R.string.ocui_modern_flash_cd, state.flashLabel),
+                testTag = "landscape_option_flash",
+                onClick = onFlash,
+            ),
+        )
+    }
+    if (state.formatVisible) {
+        val format = formatLabel(state.effectiveFormat)
+        options.add(
+            LandscapeOption(
+                label = context.getString(R.string.ocui_landscape_format),
+                value = format,
+                iconRes = R.drawable.ic_oc_file,
+                active = false,
+                contentDescription = context.getString(R.string.ocui_format_top_cd, format),
+                testTag = "landscape_option_format",
+                onClick = onFormatCycle,
+            ),
+        )
+    }
+    options.add(
+        LandscapeOption(
+            label = context.getString(R.string.ocui_landscape_controls),
+            value = context.getString(
+                if (hidden) R.string.ocui_landscape_controls_hidden else R.string.ocui_landscape_controls_shown,
+            ),
+            iconRes = if (hidden) R.drawable.ic_oc_eye_off else R.drawable.ic_oc_eye,
+            active = hidden,
+            contentDescription = context.getString(
+                if (hidden) R.string.ocui_camera_show_controls_cd else R.string.ocui_camera_hide_controls_cd,
+            ),
+            testTag = "landscape_option_controls",
+            onClick = onToggleControls,
+        ),
+    )
+    options.add(
+        LandscapeOption(
+            label = context.getString(R.string.ocui_landscape_more),
+            value = moreValue,
+            iconRes = R.drawable.ic_oc_sliders,
+            active = false,
+            contentDescription = context.getString(R.string.ocui_modern_more_cd),
+            testTag = "landscape_option_more",
+            onClick = onMore,
+        ),
+    )
+    options.add(
+        LandscapeOption(
+            label = context.getString(R.string.ocui_landscape_settings),
+            value = context.getString(R.string.ocui_landscape_settings_open),
+            iconRes = R.drawable.settings,
+            active = false,
+            contentDescription = context.getString(R.string.ocui_modern_settings_cd),
+            testTag = "landscape_option_settings",
+            onClick = onSettings,
+        ),
+    )
+    options.add(
+        LandscapeOption(
+            label = context.getString(R.string.ocui_landscape_rail),
+            value = context.getString(
+                if (railLeft) R.string.ocui_landscape_move_right else R.string.ocui_landscape_move_left,
+            ),
+            iconRes = if (railLeft) R.drawable.ic_oc_dock_right else R.drawable.ic_oc_dock_left,
+            active = false,
+            contentDescription = context.getString(
+                if (railLeft) R.string.ocui_landscape_move_rail_right_cd else R.string.ocui_landscape_move_rail_left_cd,
+            ),
+            testTag = "landscape_option_rail",
+            onClick = onToggleRailSide,
+        ),
+    )
+
+    Column(
+        modifier = modifier
+            .width(railWidth)
+            .fillMaxHeight()
+            .background(background)
+            .drawBehind {
+                val x = if (railLeft) size.width - 0.5.dp.toPx() else 0.5.dp.toPx()
+                drawLine(
+                    color = Color(0x24F4F2EC),
+                    start = Offset(x, 0f),
+                    end = Offset(x, size.height),
+                    strokeWidth = 1.dp.toPx(),
+                )
+            }
+            .navigationBarsPadding()
+            .verticalScroll(rememberScrollState())
+            .padding(start = 8.dp, end = 8.dp, top = 7.dp, bottom = 8.dp)
+            .semantics { contentDescription = context.getString(R.string.ocui_landscape_rail_cd) }
+            .testTag("landscape_rail"),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        ModeSwitch(
+            isVideo = state.isVideo,
+            enabled = state.ready && !state.isVideoRecording && !state.isBusy,
+            onPhotoMode = onPhotoMode,
+            onVideoMode = onVideoMode,
+            compact = true,
+            fillWidth = true,
+        )
+        LandscapeOptionsGrid(
+            options = options,
+            columns = if (hidden) 1 else 2,
+        )
+        if (!hidden && state.quickControlsVisible) {
+            LandscapeQuickControls(
+                controls = state.quickControls,
+                expanded = !state.quickControlsCollapsed,
+                onExpand = onQuickExpand,
+                onCollapse = onQuickCollapse,
+                onControlClick = onQuickControlClick,
+                onControlLongClick = onQuickControlLongClick,
+            )
+        }
+    }
+}
+
+@Composable
+private fun LandscapeOptionsGrid(
+    options: List<LandscapeOption>,
+    columns: Int,
+    modifier: Modifier = Modifier,
+) {
+    if (options.isEmpty()) return
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        for (rowOptions in options.chunked(columns)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                for (option in rowOptions) {
+                    LandscapeOptionTile(
+                        option = option,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                repeat(columns - rowOptions.size) {
+                    Spacer(Modifier.weight(1f))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LandscapeOptionTile(
+    option: LandscapeOption,
+    modifier: Modifier = Modifier,
+) {
+    val shape = RoundedCornerShape(7.dp)
+    Row(
+        modifier = modifier
+            .heightIn(min = 34.dp)
+            .clip(shape)
+            .background(if (option.active) Color(0xC72A1F0D) else Color(0xB80D0F14))
+            .border(1.dp, if (option.active) Color(0x8CFFB547) else Color(0x29F4F2EC), shape)
+            .clickable(role = Role.Button, onClick = option.onClick)
+            .semantics {
+                contentDescription = option.contentDescription
+                selected = option.active
+            }
+            .testTag(option.testTag)
+            .padding(horizontal = 6.dp, vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            painter = painterResource(option.iconRes),
+            contentDescription = null,
+            tint = if (option.active) OcAccent else Color(0xFFEAE7DF),
+            modifier = Modifier.size(14.dp),
+        )
+        Spacer(Modifier.width(5.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = option.label.uppercase(Locale.ROOT),
+                color = if (option.active) OcAccent else Color(0xFFA6A9B2),
+                fontFamily = OcFontDisplay,
+                fontSize = 8.sp,
+                fontWeight = FontWeight.SemiBold,
+                lineHeight = 9.sp,
+                letterSpacing = 0.56.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (option.value.isNotEmpty()) {
+                Text(
+                    text = option.value,
+                    color = if (option.active) OcAccent else Color(0xFFF4F2EC),
+                    fontFamily = OcFontDisplay,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    lineHeight = 11.5.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LandscapeQuickControls(
+    controls: List<QuickControl>,
+    expanded: Boolean,
+    onExpand: () -> Unit,
+    onCollapse: () -> Unit,
+    onControlClick: (String) -> Unit,
+    onControlLongClick: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val activeCount = controls.count { it.active }
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .drawBehind {
+                drawLine(
+                    color = Color(0x1FF4F2EC),
+                    start = Offset(0f, 0f),
+                    end = Offset(size.width, 0f),
+                    strokeWidth = 1.dp.toPx(),
+                )
+            }
+            .padding(top = 5.dp)
+            .testTag("landscape_quick_controls"),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 22.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = context.getString(R.string.ocui_landscape_quick_controls_cd).uppercase(Locale.ROOT),
+                color = Color(0xDBF4F2EC),
+                fontFamily = OcFontDisplay,
+                fontSize = 8.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                lineHeight = 10.sp,
+                letterSpacing = 0.85.sp,
+                maxLines = 1,
+            )
+            val toggleShape = RoundedCornerShape(6.dp)
+            Row(
+                modifier = Modifier
+                    .height(22.dp)
+                    .clip(toggleShape)
+                    .background(Color(0x990D0F14))
+                    .border(1.dp, Color(0x2EF4F2EC), toggleShape)
+                    .clickable(
+                        role = Role.Button,
+                        onClick = { if (expanded) onCollapse() else onExpand() },
+                    )
+                    .semantics {
+                        contentDescription = context.getString(
+                            if (expanded) R.string.ocui_quick_controls_hide_strip else R.string.ocui_quick_controls_show_strip,
+                        )
+                    }
+                    .testTag("landscape_quick_controls_toggle")
+                    .padding(horizontal = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    painter = painterResource(
+                        if (expanded) R.drawable.ic_oc_chevron_up else R.drawable.ic_oc_chevron_down,
+                    ),
+                    contentDescription = null,
+                    tint = Color(0xFFEAE7DF),
+                    modifier = Modifier.size(12.dp),
+                )
+                Spacer(Modifier.width(3.dp))
+                Text(
+                    text = context.getString(R.string.ocui_quick_controls_active_count, activeCount),
+                    color = Color(0xFFEAE7DF),
+                    fontFamily = OcFontMono,
+                    fontSize = 8.sp,
+                    lineHeight = 10.sp,
+                    maxLines = 1,
+                )
+            }
+        }
+        if (expanded) {
+            if (controls.isEmpty()) {
+                Text(
+                    text = context.getString(R.string.ocui_quick_controls_empty),
+                    color = OcTextFaint,
+                    fontSize = 9.5.sp,
+                    lineHeight = 13.sp,
+                )
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    for (rowControls in controls.chunked(2)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            for (control in rowControls) {
+                                LandscapeQuickControlTile(
+                                    control = control,
+                                    onClick = { onControlClick(control.id) },
+                                    onLongClick = if (control.id == QUICK_CONTROL_GRID) {
+                                        { onControlLongClick(control.id) }
+                                    } else {
+                                        null
+                                    },
+                                    onMoreClick = if (control.id == QUICK_CONTROL_GRID) {
+                                        { onControlLongClick(control.id) }
+                                    } else {
+                                        null
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                            if (rowControls.size == 1) {
+                                Spacer(Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun LandscapeQuickControlTile(
+    control: QuickControl,
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)?,
+    onMoreClick: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
+    val active = control.active
+    val text = if (control.valueLabel != null) {
+        "${control.title} \u00B7 ${control.valueLabel}"
+    } else {
+        control.title
+    }
+    val description = if (control.valueLabel != null) {
+        context.getString(R.string.ocui_quick_control_value_cd, text)
+    } else {
+        val stateLabel = context.getString(
+            if (active) R.string.ocui_quick_control_on else R.string.ocui_quick_control_off,
+        )
+        context.getString(R.string.ocui_quick_control_state_cd, control.title, stateLabel)
+    }
+    val shape = RoundedCornerShape(7.dp)
+    Row(
+        modifier = modifier
+            .height(32.dp)
+            .clip(shape)
+            .background(if (active) Color(0xB834250E) else Color(0xB80D0F14))
+            .border(1.dp, if (active) Color(0x85FFB547) else Color(0x2EF4F2EC), shape),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight()
+                .combinedClickable(
+                    role = Role.Button,
+                    onClick = onClick,
+                    onLongClick = onLongClick?.let { action ->
+                        {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            action()
+                        }
+                    },
+                )
+                .semantics {
+                    contentDescription = description
+                    selected = active
+                }
+                .testTag("quick_control_${control.id}")
+                .padding(horizontal = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                painter = painterResource(quickControlIcon(control.id)),
+                contentDescription = null,
+                tint = if (active) OcAccent else Color(0xFFF4F2EC),
+                modifier = Modifier.size(13.dp),
+            )
+            Spacer(Modifier.width(5.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = control.title,
+                    color = if (active) OcAccent else Color(0xFFF4F2EC),
+                    fontFamily = OcFontDisplay,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    lineHeight = 10.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (control.valueLabel != null) {
+                    Text(
+                        text = control.valueLabel,
+                        color = if (active) OcAccent else Color(0xFFD9D7D1),
+                        fontFamily = OcFontMono,
+                        fontSize = 8.sp,
+                        lineHeight = 9.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+        if (onMoreClick != null) {
+            Box(
+                modifier = Modifier
+                    .width(22.dp)
+                    .fillMaxHeight()
+                    .drawBehind {
+                        drawLine(
+                            color = if (active) Color(0x4DFFB547) else Color(0x1FF4F2EC),
+                            start = Offset(0f, 0f),
+                            end = Offset(0f, size.height),
+                            strokeWidth = 1.dp.toPx(),
+                        )
+                    }
+                    .clickable(role = Role.Button, onClick = onMoreClick)
+                    .semantics {
+                        contentDescription = context.getString(R.string.ocui_quick_grid_style_cd)
+                    }
+                    .testTag("quick_control_${control.id}_more"),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_oc_chevron_down),
+                    contentDescription = null,
+                    tint = if (active) OcAccent else OcTextSecondary,
+                    modifier = Modifier.size(11.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LandscapeCaptureRow(
+    state: CameraScreenState,
+    galleryImage: ImageBitmap?,
+    onGallery: () -> Unit,
+    onShutter: () -> Unit,
+    onSwitchCamera: () -> Unit,
+    onGalleryPositioned: (Float, Float, Float) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .testTag("landscape_capture_row")
+            .padding(horizontal = 8.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(20.dp),
+    ) {
+        GalleryButton(
+            galleryImage = galleryImage,
+            onGallery = onGallery,
+            onGalleryPositioned = onGalleryPositioned,
+        )
+        ShutterButton(state = state, onClick = onShutter, sizeDp = 58)
+        if (state.canSwitchCamera) {
+            SwitchCameraButton(onSwitchCamera = onSwitchCamera)
+        }
+    }
+}
+
 // ----- Top bar ----------------------------------------------------------------------------------
 
 @Composable
@@ -3754,10 +4471,15 @@ private fun ModeSwitch(
     onPhotoMode: () -> Unit,
     onVideoMode: () -> Unit,
     modifier: Modifier = Modifier,
+    compact: Boolean = false,
+    fillWidth: Boolean = false,
 ) {
     val context = LocalContext.current
+    val switchModifier = modifier
+        .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier)
+        .height(if (compact) 34.dp else 38.dp)
     Surface(
-        modifier = modifier.height(38.dp),
+        modifier = switchModifier,
         shape = RoundedCornerShape(9.dp),
         color = OcBarSurface,
         border = BorderStroke(1.dp, Color(0x29F4F2EC)),
@@ -3765,7 +4487,8 @@ private fun ModeSwitch(
         Row(
             modifier = Modifier
                 .fillMaxHeight()
-                .padding(2.dp),
+                .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier)
+                .padding(if (compact) 1.dp else 2.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
@@ -3776,6 +4499,8 @@ private fun ModeSwitch(
                 contentDescription = context.getString(R.string.ocui_modern_photo_cd),
                 onClick = onPhotoMode,
                 testTag = "mode_photo",
+                modifier = if (fillWidth) Modifier.weight(1f) else Modifier,
+                compact = compact,
             )
             ModeSegment(
                 label = context.getString(R.string.ocui_modern_video),
@@ -3784,6 +4509,8 @@ private fun ModeSwitch(
                 contentDescription = context.getString(R.string.ocui_modern_video_cd),
                 onClick = onVideoMode,
                 testTag = "mode_video",
+                modifier = if (fillWidth) Modifier.weight(1f) else Modifier,
+                compact = compact,
             )
         }
     }
@@ -3797,11 +4524,13 @@ private fun ModeSegment(
     contentDescription: String,
     onClick: () -> Unit,
     testTag: String,
+    modifier: Modifier = Modifier,
+    compact: Boolean = false,
 ) {
     Box(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxHeight()
-            .widthIn(min = 44.dp)
+            .then(if (compact) Modifier else Modifier.widthIn(min = 44.dp))
             .clip(RoundedCornerShape(6.dp))
             .background(if (selected) OcTextPrimary else Color.Transparent)
             .clickable(
@@ -3811,14 +4540,14 @@ private fun ModeSegment(
             )
             .semantics { this.contentDescription = contentDescription }
             .testTag(testTag)
-            .padding(horizontal = 8.dp),
+            .padding(horizontal = if (compact) 6.dp else 8.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = label.uppercase(Locale.ROOT),
             color = if (selected) Color(0xFF101216) else if (enabled) Color(0xFFD9D7D1) else OcTextSecondary,
             fontFamily = OcFontDisplay,
-            fontSize = 10.sp,
+            fontSize = if (compact) 9.5.sp else 10.sp,
             fontWeight = FontWeight.SemiBold,
             letterSpacing = 0.5.sp,
             maxLines = 1,
@@ -4088,7 +4817,6 @@ private fun BottomActionRow(
     onSwitchCamera: () -> Unit,
     onGalleryPositioned: (Float, Float, Float) -> Unit,
 ) {
-    val context = LocalContext.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -4096,70 +4824,94 @@ private fun BottomActionRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-            val galleryShape = RoundedCornerShape(11.dp)
-            Box(
-                modifier = Modifier
-                    .size(42.dp)
-                    .clip(galleryShape)
-                    .background(Color(0xBD0D0F14))
-                    .border(1.dp, Color(0x42F4F2EC), galleryShape)
-                    .clickable(role = Role.Button, onClick = onGallery)
-                    .semantics {
-                        contentDescription = context.getString(R.string.ocui_modern_gallery_cd)
-                    }
-                    .onGloballyPositioned { coordinates ->
-                        val bounds = coordinates.boundsInWindow()
-                        onGalleryPositioned(bounds.center.x, bounds.center.y, bounds.width)
-                    }
-                    .testTag("gallery"),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (galleryImage != null) {
-                    Image(
-                        bitmap = galleryImage,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .clip(galleryShape),
-                    )
-                } else {
-                    Icon(
-                        painter = painterResource(R.drawable.baseline_photo_library_white_48),
-                        contentDescription = null,
-                        tint = Color(0xFFF4F2EC),
-                        modifier = Modifier.size(19.dp),
-                    )
-                }
-            }
+            GalleryButton(
+                galleryImage = galleryImage,
+                onGallery = onGallery,
+                onGalleryPositioned = onGalleryPositioned,
+            )
         }
 
         ShutterButton(state = state, onClick = onShutter)
 
         Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
             if (state.canSwitchCamera) {
-                Box(
-                    modifier = Modifier
-                        .size(42.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xBD0D0F14))
-                        .border(1.dp, Color(0x42F4F2EC), CircleShape)
-                        .clickable(role = Role.Button, onClick = onSwitchCamera)
-                        .semantics {
-                            contentDescription = context.getString(R.string.ocui_modern_switch_camera_cd)
-                        }
-                        .testTag("switch_camera"),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.switch_camera),
-                        contentDescription = null,
-                        tint = Color(0xFFF4F2EC),
-                        modifier = Modifier.size(19.dp),
-                    )
-                }
+                SwitchCameraButton(onSwitchCamera = onSwitchCamera)
             }
         }
+    }
+}
+
+@Composable
+private fun GalleryButton(
+    galleryImage: ImageBitmap?,
+    onGallery: () -> Unit,
+    onGalleryPositioned: (Float, Float, Float) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val galleryShape = RoundedCornerShape(11.dp)
+    Box(
+        modifier = modifier
+            .size(42.dp)
+            .clip(galleryShape)
+            .background(Color(0xBD0D0F14))
+            .border(1.dp, Color(0x42F4F2EC), galleryShape)
+            .clickable(role = Role.Button, onClick = onGallery)
+            .semantics {
+                contentDescription = context.getString(R.string.ocui_modern_gallery_cd)
+            }
+            .onGloballyPositioned { coordinates ->
+                val bounds = coordinates.boundsInWindow()
+                onGalleryPositioned(bounds.center.x, bounds.center.y, bounds.width)
+            }
+            .testTag("gallery"),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (galleryImage != null) {
+            Image(
+                bitmap = galleryImage,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(galleryShape),
+            )
+        } else {
+            Icon(
+                painter = painterResource(R.drawable.baseline_photo_library_white_48),
+                contentDescription = null,
+                tint = Color(0xFFF4F2EC),
+                modifier = Modifier.size(19.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun SwitchCameraButton(
+    onSwitchCamera: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    Box(
+        modifier = modifier
+            .size(42.dp)
+            .clip(CircleShape)
+            .background(Color(0xBD0D0F14))
+            .border(1.dp, Color(0x42F4F2EC), CircleShape)
+            .clickable(role = Role.Button, onClick = onSwitchCamera)
+            .semantics {
+                contentDescription = context.getString(R.string.ocui_modern_switch_camera_cd)
+            }
+            .testTag("switch_camera"),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            painter = painterResource(R.drawable.switch_camera),
+            contentDescription = null,
+            tint = Color(0xFFF4F2EC),
+            modifier = Modifier.size(19.dp),
+        )
     }
 }
 
@@ -4167,6 +4919,7 @@ private fun BottomActionRow(
 private fun ShutterButton(
     state: CameraScreenState,
     onClick: () -> Unit,
+    sizeDp: Int = 56,
 ) {
     val context = LocalContext.current
     val recording = state.isVideoRecording
@@ -4177,7 +4930,7 @@ private fun ShutterButton(
     }
     Box(
         modifier = Modifier
-            .size(56.dp)
+            .size(sizeDp.dp)
             .clip(CircleShape)
             .clickable(enabled = state.ready, role = Role.Button, onClick = onClick)
             .semantics { contentDescription = cd }
@@ -4192,7 +4945,7 @@ private fun ShutterButton(
                 style = Stroke(width = strokeWidth),
             )
             if (recording) {
-                val side = 26.dp.toPx()
+                val side = (sizeDp * 0.464f).dp.toPx()
                 drawRoundRect(
                     color = OcRecording,
                     topLeft = Offset(center.x - side / 2f, center.y - side / 2f),
@@ -4203,7 +4956,7 @@ private fun ShutterButton(
                 drawCircle(
                     color = (if (state.isVideo) OcRecording else OcShutter)
                         .copy(alpha = if (state.ready) 1f else 0.45f),
-                    radius = 21.dp.toPx(),
+                    radius = (sizeDp * 0.375f).dp.toPx(),
                 )
             }
         }
