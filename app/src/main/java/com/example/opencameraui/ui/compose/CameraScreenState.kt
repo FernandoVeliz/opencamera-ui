@@ -31,6 +31,7 @@ private const val MAX_SETTINGS_SEARCH_HISTORY = 10
 const val QUICK_CONTROLS_VISIBLE_KEY = "ocui_quick_controls_visible"
 const val QUICK_CONTROLS_COLLAPSED_KEY = "ocui_quick_controls_collapsed"
 const val CAMERA_CONTROLS_HIDDEN_KEY = "ocui_camera_controls_hidden"
+const val LANDSCAPE_RAIL_LEFT_KEY = "ocui_landscape_rail_left"
 private const val QUICK_CONTROL_KEY_PREFIX = "ocui_quick_control_"
 private const val QUICK_HISTOGRAM_LAST_KEY = "ocui_quick_histogram_last"
 private const val QUICK_GRID_LAST_KEY = "ocui_quick_grid_last"
@@ -181,6 +182,7 @@ data class CameraScreenState(
     val quickControlsVisible: Boolean = true,
     val quickControlsCollapsed: Boolean = false,
     val cameraControlsHidden: Boolean = false,
+    val landscapeRailLeft: Boolean = false,
     val quickControls: List<QuickControl> = emptyList(),
     val previewChoices: List<SettingsChoice> = emptyList(),
     val previewToggles: List<SettingsToggle> = emptyList(),
@@ -1633,6 +1635,7 @@ class CameraScreenBridge(
         val quickControlsVisible = sharedPrefs.getBoolean(QUICK_CONTROLS_VISIBLE_KEY, true)
         val quickControlsCollapsed = sharedPrefs.getBoolean(QUICK_CONTROLS_COLLAPSED_KEY, false)
         val cameraControlsHidden = sharedPrefs.getBoolean(CAMERA_CONTROLS_HIDDEN_KEY, false)
+        val landscapeRailLeft = sharedPrefs.getBoolean(LANDSCAPE_RAIL_LEFT_KEY, false)
         val histogramPref = sharedPrefs.getString(PreferenceKeys.HistogramPreferenceKey, HISTOGRAM_OFF)
             ?: HISTOGRAM_OFF
         val focusPeakingPref = sharedPrefs.getString(PreferenceKeys.FocusPeakingPreferenceKey, FOCUS_PEAKING_OFF)
@@ -1752,6 +1755,7 @@ class CameraScreenBridge(
             quickControlsVisible = quickControlsVisible,
             quickControlsCollapsed = quickControlsCollapsed,
             cameraControlsHidden = cameraControlsHidden,
+            landscapeRailLeft = landscapeRailLeft,
             quickControls = quickControls,
             previewChoices = previewChoices,
             previewToggles = previewToggles,
@@ -2523,6 +2527,12 @@ class CameraScreenBridge(
     fun setCameraControlsHidden(hidden: Boolean) {
         PreferenceManager.getDefaultSharedPreferences(activity).edit()
             .putBoolean(CAMERA_CONTROLS_HIDDEN_KEY, hidden)
+            .apply()
+    }
+
+    fun setLandscapeRailLeft(left: Boolean) {
+        PreferenceManager.getDefaultSharedPreferences(activity).edit()
+            .putBoolean(LANDSCAPE_RAIL_LEFT_KEY, left)
             .apply()
     }
 
