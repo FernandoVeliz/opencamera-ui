@@ -15,6 +15,7 @@ import net.sourceforge.opencamera.ui.ManualSeekbars;
 
 import com.example.opencameraui.lens.BackLensCamera;
 import com.example.opencameraui.lens.BackLensCatalog;
+import com.example.opencameraui.lens.LensCapturePolicy;
 import com.example.opencameraui.lens.LensDescriptor;
 import com.example.opencameraui.lens.QuickLens;
 import com.example.opencameraui.lens.QuickLensPreferences;
@@ -58,6 +59,8 @@ import android.hardware.Sensor;
 import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
 import android.hardware.SensorManager;
+import android.hardware.camera2.CameraCharacteristics;
+import android.hardware.camera2.CameraManager;
 import android.hardware.display.DisplayManager;
 import android.media.MediaMetadataRetriever;
 import android.net.Uri;
@@ -2215,15 +2218,58 @@ public class MainActivity extends AppCompatActivity implements PreferenceFragmen
                 camera.getLenses(), lens, preview.getMinZoomRatio(), preview.getMaxZoomRatio());
     }
 
+    /** Whether the user has requested RAW or JPG+RAW output. */
+    private boolean isRawFormatRequested() {
+        String value = PreferenceManager.getDefaultSharedPreferences(this)
+                .getString(PreferenceKeys.RawPreferenceKey, "preference_raw_no");
+        return "preference_raw_only".equals(value) || "preference_raw_yes".equals(value);
+    }
+
+    /** Whether a physical camera ID reports the Camera2 RAW capability. */
+    private boolean physicalLensSupportsRaw(String physicalId) {
+        if( physicalId == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP )
+            return false;
+        try {
+            CameraManager manager = (CameraManager)getSystemService(Context.CAMERA_SERVICE);
+            CameraCharacteristics characteristics = manager.getCameraCharacteristics(physicalId);
+            int[] capabilities = characteristics.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES);
+            if( capabilities != null ) {
+                for(int capability : capabilities) {
+                    if( capability == CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_RAW )
+                        return true;
+                }
+            }
+        }
+        catch(Exception e) {
+            Log.w(TAG, "Unable to read RAW capability for physical lens " + physicalId, e);
+        }
+        return false;
+    }
+
+    /** True when the lens should be opened as a physical camera to capture its own RAW stream. */
+    private boolean usePhysicalCameraForRaw(BackLensCamera camera, LensDescriptor lens) {
+        if( camera == null || lens == null )
+            return false;
+        boolean rawAllowed = applicationInterface.isRawAllowed(applicationInterface.getPhotoMode());
+        return LensCapturePolicy.shouldUsePhysicalCamera(
+                isRawFormatRequested(),
+                rawAllowed,
+                lens.isPrimary(),
+                physicalLensSupportsRaw(lens.getPhysicalId()));
+    }
+
     /**
      * Switch to a rear lens (for example "3" for ultra-wide).
      *
-     * When the logical back camera is active and its zoom range can reach the lens's optical zoom,
-     * this zooms the logical camera instead of opening a physical camera. Keeping the logical
-     * camera open keeps pinch-to-zoom enabled after a manual lens change. If a physical camera is
-     * currently open (or the lens is outside the logical zoom range, e.g. in Panorama), it switches
-     * to the logical back camera first and applies the zoom once the preview starts, falling back
-     * to the legacy explicit physical camera only when zoom cannot represent the lens.
+     * When RAW is requested, non-primary lenses that support RAW are opened as physical cameras so
+     * the DNG comes from that lens's sensor rather than the logical camera's main sensor. The
+     * primary lens stays on the logical camera. For JPG (and lenses without RAW), when the logical
+     * back camera is active and its zoom range can reach the lens's optical zoom, this zooms the
+     * logical camera instead of opening a physical camera. Keeping the logical camera open keeps
+     * pinch-to-zoom enabled after a manual lens change. If a physical camera is currently open (or
+     * the lens is outside the logical zoom range, e.g. in Panorama), it switches to the logical
+     * back camera first and applies the zoom once the preview starts, falling back to the legacy
+     * explicit physical camera only when zoom cannot represent the lens.
      */
     public boolean selectBackLens(String physicalId) {
         BackLensCamera camera = getQuickLensTargetCamera();
@@ -2231,6 +2277,16 @@ public class MainActivity extends AppCompatActivity implements PreferenceFragmen
         if( lens == null )
             return false;
         boolean physicalActive = applicationInterface.getCameraIdSPhysicalPref() != null;
+        if( usePhysicalCameraForRaw(camera, lens) ) {
+            if( physicalActive
+                    && physicalId.equals(applicationInterface.getCameraIdSPhysicalPref())
+                    && getActualCameraId() == camera.getCameraIndex() ) {
+                return true;
+            }
+            pendingQuickLensZoomId = null;
+            userSwitchToCamera(camera.getCameraIndex(), physicalId);
+            return true;
+        }
         boolean logicalBackReady = !physicalActive
                 && getActualCameraId() == camera.getCameraIndex()
                 && preview.getCameraController() != null;
@@ -2270,12 +2326,48 @@ public class MainActivity extends AppCompatActivity implements PreferenceFragmen
         LensDescriptor lens = findQuickLens(camera, pending_id);
         if( lens == null )
             return;
-        if( canZoomToQuickLens(camera, lens) ) {
+        if( usePhysicalCameraForRaw(camera, lens) ) {
+            userSwitchToCamera(camera.getCameraIndex(), pending_id);
+        }
+        else if( canZoomToQuickLens(camera, lens) ) {
             zoomToQuickLens(camera, lens, false);
         }
         else {
             userSwitchToCamera(camera.getCameraIndex(), pending_id);
         }
+    }
+
+    /**
+     * Reconciles the selected rear lens with a capture-format change (called after the RAW
+     * preference has been updated, before the caller optionally reconfigures the session).
+     *
+     * JPG -> RAW/JPG+RAW moves a selected non-primary lens onto its physical camera so its DNG
+     * comes from that sensor. RAW/JPG+RAW -> JPG reopens the logical camera (zoomed to the lens)
+     * so pinch-to-zoom works again. Returns true when this method already initiated a camera
+     * switch/reopen (the caller must not call updateForSettings() again).
+     */
+    public boolean prepareLensForCaptureFormat(boolean rawRequested) {
+        String selected = getSelectedBackLensId();
+        if( selected == null )
+            return false;
+        BackLensCamera camera = getQuickLensTargetCamera();
+        if( camera == null || getActualCameraId() != camera.getCameraIndex() )
+            return false;
+        LensDescriptor lens = findQuickLens(camera, selected);
+        if( lens == null )
+            return false;
+        boolean physicalActive = applicationInterface.getCameraIdSPhysicalPref() != null;
+        if( rawRequested ) {
+            boolean usePhysical = usePhysicalCameraForRaw(camera, lens);
+            if( usePhysical == physicalActive
+                    && (!usePhysical || selected.equals(applicationInterface.getCameraIdSPhysicalPref())) ) {
+                return false;
+            }
+            return selectBackLens(selected);
+        }
+        if( !physicalActive )
+            return false;
+        return selectBackLens(selected);
     }
 
     /**
