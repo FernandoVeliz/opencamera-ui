@@ -160,8 +160,14 @@ class CaptureFormatControlView @JvmOverloads constructor(
         if (CaptureFormat.requiresRawPipelineChange(previousEffective, nextEffective)) {
             // Enabling/disabling RAW changes the Camera2 ImageReader targets, so the preview
             // session must be reconfigured. RAW <-> JPG+RAW is save-policy only and is immediate.
+            // Another reopen may be needed when the selected lens must switch between the logical
+            // camera zoom and its physical camera (RAW non-primary lens); in that case the camera
+            // switch already reopens the session with the new format, so don't reopen twice.
             formatTransitionUntilMs = now + FORMAT_TRANSITION_MS
-            activity.updateForSettings(true, "", true, false)
+            val reopeningLens = activity.prepareLensForCaptureFormat(format.savesRaw)
+            if (!reopeningLens) {
+                activity.updateForSettings(true, "", true, false)
+            }
             handler.removeCallbacks(refreshRunnable)
             handler.postDelayed(refreshRunnable, FORMAT_TRANSITION_MS)
         }

@@ -62,7 +62,7 @@ Compose interaction (2026-12-29):
 Interaction rules:
 
 - Selecting `RAW` or `JPG+RAW` when the active lens/mode cannot save RAW is rejected with a short message; those segments are dimmed.
-- `JPG ↔ RAW` and `JPG ↔ JPG+RAW` change the Camera2 output targets, so the selector calls `MainActivity.updateForSettings(true, "", true, false)` to reconfigure the preview session without dimming.
+- `JPG ↔ RAW` and `JPG ↔ JPG+RAW` change the Camera2 output targets, so the selector reconciles the active lens with `MainActivity.prepareLensForCaptureFormat()` and, unless that already reopened the camera (RAW physical-lens switch), calls `MainActivity.updateForSettings(true, "", true, false)` to reconfigure the preview session without dimming.
 - `RAW ↔ JPG+RAW` only changes save policy; no camera restart is needed and the change is immediate.
 - Reconfiguring the camera without closing it (for example `JPG ↔ RAW` via `updateForSettings()`) while a shutter/ISO priority loop is active is handled by resetting loop state at the end of `Preview.setupCameraParameters()` and re-arming on preview start; see [exposure-engine.md](exposure-engine.md#reconfiguration-while-a-program-is-active).
 - During a format transition, a 1-second guard prevents overlapping reconfigurations and the preview-in-progress/capture-busy states reject or wait safely.
@@ -78,6 +78,17 @@ if (!main_activity.getPreview().supportsRaw())
 ```
 
 The view also displays the effective format (`JPG`) with dimmed RAW segments in that case.
+
+## Per-lens RAW routing (2026-12-31)
+
+Previously every rear quick lens (`0.6x`, `1x`, `3x`) stayed on the logical camera and applied zoom, so the RAW stream always came from the main logical sensor and a `3x` or `0.6x` RAW saved a ~1x DNG. Now:
+
+- `LensCapturePolicy.shouldUsePhysicalCamera(rawRequested, rawAllowed, isPrimaryLens, physicalSupportsRaw)` decides routing: JPG always uses logical zoom; RAW/JPG+RAW use the physical camera for non-primary RAW-capable lenses (primary 1x stays on the logical/main camera).
+- `MainActivity.selectBackLens()` opens the physical camera for those lenses when RAW is requested; `MainActivity.prepareLensForCaptureFormat(rawRequested)` reconciles the selected lens on format changes (JPG -> RAW/JPG+RAW switches to physical; RAW/JPG+RAW -> JPG reopens the logical camera with a pending zoom so pinch-to-zoom returns). `CaptureFormatControlView.selectFormat()` calls it before deciding whether to call `updateForSettings()`, avoiding a double camera reopen.
+- Physical lenses without RAW, and photo modes where `isRawAllowed()` is false, fall back to logical zoom.
+- Tradeoff: physical cameras have zoom disabled in `CameraController2`, so pinch-to-zoom is unavailable while a non-primary RAW lens is active; use 1x or JPG to zoom.
+
+Unit coverage: `LensCapturePolicyTest` (5 tests). Device coverage: `RawLensRoutingInstrumentedTest` (routing across JPG/RAW/JPG+RAW and all three rear lenses), plus real RAW captures parsed for dimensions/focal length: `0.6x` physical `3` -> 4208x3120 DNG (2.13 mm); `1x` logical/main -> 4096x3072 DNG (5.89 mm); `3x` physical `5` -> 3648x2736 DNG (7.06 mm). Full fork suite 13/13 passed on the Edge 50 Pro on 2026-12-31.
 
 ## On-device verification (Motorola Edge 50 Pro, 2026-12-28)
 
@@ -113,7 +124,9 @@ Screenshot checks:
 ## Remaining limitations and follow-ups
 
 - **External DNG editor:** file signature and size were verified, and the DNG is created by Camera2's `DngCreator`, but opening the test DNG in a desktop/mobile raw editor has not been recorded yet.
-- **Non-RAW lens fallback:** all Edge 50 Pro lenses report RAW at the HAL, so the dimmed-RAW fallback was not exercised on-device. `CaptureFormat.effective()` and the `isRawOnly` guard are unit/code covered.
+- **Non-RAW lens fallback:** all Edge 50 Pro rear lenses report RAW at the HAL, so the dimmed-RAW fallback was not exercised on-device. `CaptureFormat.effective()`, `LensCapturePolicy`, and the `isRawOnly` guard are unit/code covered.
+- **Front-camera RAW:** the front camera reports RAW and the logical path was exercised previously, but the per-lens routing test only covers the three rear lenses; front RAW capture remains unverified.
+- **Physical RAW zoom:** pinch-to-zoom is disabled while a physical 0.6x/3x RAW lens is active; switch to 1x or JPG to zoom.
 - **Photo-mode conflicts:** HDR/expo-bracketing/focus-bracketing RAW rules rely on upstream `isRawAllowed`; quick-selector dimming while in those modes has not been manually checked.
 - **RAW-only internal JPEG:** the camera still captures a low-quality JPEG internally for thumbnail/pause preview, which is not saved. This is intentional reuse of upstream behavior, not a saved `.jpg` output.
 - **Video mode:** the selector is hidden; video snapshot still saves JPG only.
