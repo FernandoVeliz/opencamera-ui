@@ -30,6 +30,7 @@ private const val MAX_SETTINGS_SEARCH_HISTORY = 10
 // camera. The last non-off value of each multi-value shortcut is remembered for one-tap toggling.
 const val QUICK_CONTROLS_VISIBLE_KEY = "ocui_quick_controls_visible"
 const val QUICK_CONTROLS_COLLAPSED_KEY = "ocui_quick_controls_collapsed"
+const val CAMERA_CONTROLS_HIDDEN_KEY = "ocui_camera_controls_hidden"
 private const val QUICK_CONTROL_KEY_PREFIX = "ocui_quick_control_"
 private const val QUICK_HISTOGRAM_LAST_KEY = "ocui_quick_histogram_last"
 private const val QUICK_GRID_LAST_KEY = "ocui_quick_grid_last"
@@ -179,6 +180,7 @@ data class CameraScreenState(
     val quickControlToggles: List<SettingsToggle> = emptyList(),
     val quickControlsVisible: Boolean = true,
     val quickControlsCollapsed: Boolean = false,
+    val cameraControlsHidden: Boolean = false,
     val quickControls: List<QuickControl> = emptyList(),
     val previewChoices: List<SettingsChoice> = emptyList(),
     val previewToggles: List<SettingsToggle> = emptyList(),
@@ -1630,6 +1632,7 @@ class CameraScreenBridge(
         // and Focus peaking (where supported); Zebra and Location are opt-in.
         val quickControlsVisible = sharedPrefs.getBoolean(QUICK_CONTROLS_VISIBLE_KEY, true)
         val quickControlsCollapsed = sharedPrefs.getBoolean(QUICK_CONTROLS_COLLAPSED_KEY, false)
+        val cameraControlsHidden = sharedPrefs.getBoolean(CAMERA_CONTROLS_HIDDEN_KEY, false)
         val histogramPref = sharedPrefs.getString(PreferenceKeys.HistogramPreferenceKey, HISTOGRAM_OFF)
             ?: HISTOGRAM_OFF
         val focusPeakingPref = sharedPrefs.getString(PreferenceKeys.FocusPeakingPreferenceKey, FOCUS_PEAKING_OFF)
@@ -1748,6 +1751,7 @@ class CameraScreenBridge(
             quickControlToggles = quickControlToggles,
             quickControlsVisible = quickControlsVisible,
             quickControlsCollapsed = quickControlsCollapsed,
+            cameraControlsHidden = cameraControlsHidden,
             quickControls = quickControls,
             previewChoices = previewChoices,
             previewToggles = previewToggles,
@@ -2513,6 +2517,12 @@ class CameraScreenBridge(
     fun setQuickControlsCollapsed(collapsed: Boolean) {
         PreferenceManager.getDefaultSharedPreferences(activity).edit()
             .putBoolean(QUICK_CONTROLS_COLLAPSED_KEY, collapsed)
+            .apply()
+    }
+
+    fun setCameraControlsHidden(hidden: Boolean) {
+        PreferenceManager.getDefaultSharedPreferences(activity).edit()
+            .putBoolean(CAMERA_CONTROLS_HIDDEN_KEY, hidden)
             .apply()
     }
 

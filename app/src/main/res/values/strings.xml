@@ -173,6 +173,9 @@
     <string name="ocui_quick_controls_active_count">%1$d active</string>
     <string name="ocui_quick_controls_empty">No shortcuts enabled. Choose them in Settings › On-screen GUI › Quick controls.</string>
     <string name="ocui_quick_grid_style_cd">Grid style</string>
+    <string name="ocui_camera_hide_controls_cd">Hide secondary camera controls</string>
+    <string name="ocui_camera_show_controls_cd">Show secondary camera controls</string>
+    <string name="ocui_camera_controls_hidden">Controls hidden</string>
     <string name="ocui_camera_fps_unlimited">unlimited</string>
     <string name="ocui_camera_front">Front camera</string>
     <string name="ocui_camera_max_prefix">Max %1$s</string>

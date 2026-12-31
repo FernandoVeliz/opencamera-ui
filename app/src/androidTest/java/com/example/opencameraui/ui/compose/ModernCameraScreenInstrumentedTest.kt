@@ -684,6 +684,7 @@ class ModernCameraScreenInstrumentedTest {
         prefs().edit()
             .remove(QUICK_CONTROLS_VISIBLE_KEY)
             .remove(QUICK_CONTROLS_COLLAPSED_KEY)
+            .remove(CAMERA_CONTROLS_HIDDEN_KEY)
             .putString("preference_histogram", "preference_histogram_off")
             .putString("preference_grid", "preference_grid_none")
             .putString("preference_timer", "0")
@@ -771,6 +772,18 @@ class ModernCameraScreenInstrumentedTest {
             waitNode("quick_control_histogram")
             composeRule.waitUntil(8_000) { !prefs().getBoolean(QUICK_CONTROLS_COLLAPSED_KEY, true) }
 
+            // The eye toggle hides the secondary controls while the top row and capture stay.
+            composeRule.onNodeWithTag("modern_controls_toggle").performClick()
+            waitNoNode("quick_controls_strip")
+            waitNoNode("exposure_panel")
+            composeRule.onNodeWithTag("format_cycle").assertExists()
+            composeRule.onNodeWithTag("shutter").assertExists()
+            waitSelected("modern_controls_toggle", true)
+            composeRule.onNodeWithTag("modern_controls_toggle").performClick()
+            waitNode("quick_controls_strip")
+            waitNode("exposure_panel")
+            waitSelected("modern_controls_toggle", false)
+
             // Customization lives under On-screen GUI > Quick controls and is searchable.
             composeRule.onNodeWithTag("modern_settings").performClick()
             waitNode("settings_hub")
@@ -809,6 +822,7 @@ class ModernCameraScreenInstrumentedTest {
             prefs().edit()
                 .remove(QUICK_CONTROLS_VISIBLE_KEY)
                 .remove(QUICK_CONTROLS_COLLAPSED_KEY)
+                .remove(CAMERA_CONTROLS_HIDDEN_KEY)
                 .remove("ocui_settings_search_history")
                 .remove("ocui_quick_histogram_last")
                 .remove("ocui_quick_grid_last")
